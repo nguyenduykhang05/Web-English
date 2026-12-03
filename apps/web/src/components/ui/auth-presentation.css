@@ -1,0 +1,245 @@
+.auth-experience {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  width: min(1160px, calc(100% - 48px));
+  margin: 40px auto;
+  border: 1px solid #dee6f4;
+  border-radius: 26px;
+  overflow: hidden;
+  background: var(--bg-surface, #fff);
+  box-shadow: 0 16px 60px #2342730a;
+}
+.auth-presentation {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: stretch;
+  padding: 42px;
+  color: #243e64;
+  background:
+    radial-gradient(ellipse at 70% 55%, #dbeaf8a0, transparent 62%),
+    linear-gradient(145deg, #f3f7ff, #edf4fc 62%, #edf6f1);
+  border-right: 1px solid #dee6f4;
+}
+.auth-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1.3px;
+  color: #5c7db4;
+}
+.auth-presentation h2 {
+  margin: 17px 0 14px;
+  font-family: var(--font-heading, inherit);
+  font-size: clamp(26px, 2.6vw, 35px);
+  line-height: 1.25;
+  letter-spacing: -0.8px;
+  font-weight: 800;
+}
+.auth-presentation h2 em {
+  color: #4273b5;
+  font-style: normal;
+}
+.auth-editorial-copy > p {
+  font-size: 15px;
+  line-height: 1.8;
+  color: #637998;
+  max-width: 420px;
+}
+.auth-presentation .hero-visual {
+  flex: none;
+  width: 100%;
+  max-width: 390px;
+  padding: 26px 12px 0;
+  margin: 8px auto 20px;
+}
+.auth-presentation .motion-preference {
+  color: #5a7395;
+  font-size: 11px;
+}
+.auth-feature-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 19px;
+  padding-top: 21px;
+  border-top: 1px solid #d6e2f0;
+}
+.auth-feature-strip > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #54708e;
+}
+.auth-feature-strip > span > svg {
+  color: #7196bc;
+}
+.auth-form-panel {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 18px 12px;
+  min-width: 0;
+  background: var(--bg-surface, #fff);
+}
+.auth-form-panel .school-login {
+  width: 100%;
+  max-width: 470px;
+  margin: 0 auto;
+  padding: 32px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.auth-form-panel > div:not(.school-login) {
+  width: 100%;
+  padding: 20px;
+}
+.auth-form-panel .learning-card {
+  padding: 20px;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+}
+.auth-form-panel h1 {
+  font-size: 29px;
+  letter-spacing: -0.5px;
+}
+.auth-form-panel .school-login-form input {
+  border-width: 1px;
+  border-color: #cfdbea;
+  border-radius: 11px;
+  box-shadow: 0 2px 4px #263e6503;
+  font-size: 16px;
+  font-weight: 450;
+}
+.auth-form-panel .school-login-form label {
+  font-size: 14px;
+  font-weight: 650;
+}
+.auth-form-panel .school-login-submit {
+  border: 1px solid #2e58bb;
+  background: #345ec3;
+  box-shadow: 0 5px 14px #345ec320;
+  border-radius: 11px;
+  font-size: 15px;
+  min-height: 49px;
+}
+.auth-form-panel .school-login-submit:hover:not(:disabled) {
+  background: #2a51af;
+  box-shadow: 0 7px 20px #345ec32a;
+}
+.auth-form-panel .login-hint {
+  font-size: 14px;
+  line-height: 1.7;
+  font-weight: 400;
+}
+[data-theme='dark'] .auth-experience {
+  border-color: #2d405b;
+}
+[data-theme='dark'] .auth-presentation {
+  background:
+    radial-gradient(ellipse at 70% 55%, #2a487c50, transparent 62%),
+    linear-gradient(145deg, #1b2c45, #203751);
+  border-color: #2d405b;
+  color: #e1ebfb;
+}
+[data-theme='dark'] .auth-presentation h2 em {
+  color: #a6c6f5;
+}
+[data-theme='dark'] .auth-editorial-copy > p,
+[data-theme='dark'] .auth-eyebrow,
+[data-theme='dark'] .auth-feature-strip > span,
+[data-theme='dark'] .auth-presentation .motion-preference {
+  color: #acbfd9;
+}
+[data-theme='dark'] .auth-feature-strip {
+  border-color: #36506f;
+}
+[data-theme='dark'] .auth-form-panel .school-login-form input {
+  border-color: #3b506d;
+}
+@media (max-width: 900px) {
+  .auth-presentation {
+    padding: 30px;
+  }
+  .auth-form-panel .school-login {
+    padding: 25px;
+  }
+}
+@media (max-width: 700px) {
+  .auth-presentation .auth-editorial-copy {
+    max-width: calc(100% - 112px);
+  }
+  .auth-experience {
+    width: min(520px, calc(100% - 28px));
+    grid-template-columns: 1fr;
+    margin: 22px auto;
+    border-radius: 21px;
+  }
+  .auth-presentation {
+    position: relative;
+    padding: 24px;
+    min-height: 158px;
+    border-right: 0;
+    border-bottom: 1px solid #dee6f4;
+  }
+  .auth-eyebrow {
+    font-size: 9px;
+    letter-spacing: 0.75px;
+    gap: 6px;
+  }
+  .auth-eyebrow > svg {
+    width: 13px;
+    height: 13px;
+  }
+  .auth-presentation h2 {
+    font-size: 22px;
+    margin: 12px 0 0;
+    letter-spacing: -0.5px;
+  }
+  .auth-editorial-copy > p,
+  .auth-feature-strip {
+    display: none;
+  }
+  .auth-presentation .hero-visual {
+    position: absolute;
+    right: 17px;
+    bottom: 12px;
+    width: 116px;
+    margin: 0;
+    padding: 0;
+  }
+  .auth-presentation .visual-satellite {
+    display: none;
+  }
+  .auth-presentation .motion-preference.is-compact {
+    font-size: 9px;
+    gap: 4px;
+    margin-top: 2px;
+    padding: 2px;
+  }
+  .auth-presentation .motion-preference > svg {
+    width: 10px;
+    height: 10px;
+  }
+  .auth-form-panel {
+    padding: 8px 0;
+  }
+  .auth-form-panel .school-login {
+    padding: 26px;
+  }
+  .auth-form-panel h1 {
+    font-size: 26px;
+  }
+  .auth-form-panel > div:not(.school-login) {
+    padding: 10px;
+  }
+  .auth-form-panel .learning-card {
+    padding: 16px;
+  }
+}

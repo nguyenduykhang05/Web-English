@@ -1,0 +1,10 @@
+import { Router } from 'express';
+import { requireAuth, requireRole } from '../../middleware/auth.js';
+import * as controller from './controllers/mentorship.controller.js';
+const router = Router();
+router.use(requireAuth);
+router.get('/', controller.list);
+router.post('/', requireRole('student'), controller.create);
+router.post('/:id/decision', requireRole('teacher', 'admin'), controller.decide);
+router.post('/:id/cancel', requireRole('student'), controller.cancel);
+export default router;

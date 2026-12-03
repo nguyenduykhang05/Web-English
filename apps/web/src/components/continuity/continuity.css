@@ -1,0 +1,15 @@
+.continuity-panel { display: grid; gap: 1rem; padding: clamp(1rem, 2.5vw, 1.75rem); min-width: 0; }
+.continuity-panel > p, .continuity-panel label, .continuity-panel summary { font-size: 1rem; line-height: 1.6; }
+.continuity-grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); align-items: start; }
+.continuity-panel label, .continuity-record label { display: grid; gap: .4rem; font-weight: 600; }
+.continuity-panel input:not([type=radio]):not([type=checkbox]), .continuity-panel select, .continuity-panel textarea { width: 100%; min-height: 44px; padding: .65rem .8rem; border: 1px solid var(--hairline, #cbd5e1); border-radius: 10px; background: var(--surface, #fff); color: var(--ink, #17213b); font-size: 1rem; }
+.continuity-panel textarea { min-height: 90px; resize: vertical; }
+.continuity-record { min-width: 0; display: grid; gap: .75rem; padding: 1rem; border: 1px solid var(--hairline, #dce2eb); border-radius: 14px; overflow-wrap: anywhere; }
+.continuity-panel .continuity-option { display: flex; flex-direction: row; align-items: center; gap: .7rem; padding: .5rem 0; font-weight: 400; }
+.continuity-option input { flex: none; width: 18px; height: 18px; }
+.continuity-message { border-left: 4px solid #4264da; background: #edf3ff; color: #1d355b; padding: .85rem 1rem; border-radius: 8px; }
+.continuity-test { display: grid; gap: 1rem; max-height: 65vh; overflow: auto; padding: .4rem; margin-block: 1rem; }
+.continuity-panel summary { cursor: pointer; font-weight: 700; }
+.continuity-panel button { min-height: 44px; }
+.continuity-panel :focus-visible { outline: 3px solid #5677ed; outline-offset: 3px; }
+@media (max-width: 600px) { .continuity-grid { grid-template-columns: 1fr; } .continuity-panel { padding: 1rem; } }
