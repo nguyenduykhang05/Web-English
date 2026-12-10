@@ -149,6 +149,7 @@ export interface ApiLedgerResponse {
     type: string;
     delta: number;
     reason: string;
+    createdAt?: string | null;
   }[];
   meta: { page: number; limit: number; total: number };
 }
@@ -554,7 +555,15 @@ export function mapApiInvoiceToRecord(
 export function mapApiLedgerEntries(res: ApiLedgerResponse): LedgerEntry[] {
   return res.items.map((item) => ({
     id: item.id,
-    occurredAt: 'Synced · API',
+    occurredAt: item.createdAt
+      ? new Date(item.createdAt).toLocaleString('vi-VN', {
+          day: '2-digit',
+          month: '2-digit',
+          year: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+        })
+      : '—',
     type:
       item.type === 'purchase' || item.type === 'makeup_credit'
         ? 'credit'
@@ -567,7 +576,7 @@ export function mapApiLedgerEntries(res: ApiLedgerResponse): LedgerEntry[] {
               : 'adjustment',
     delta: item.delta,
     reason: item.reason,
-    actor: 'SessionLedger API',
+    actor: 'Hệ thống',
   }));
 }
 
@@ -1005,9 +1014,11 @@ export interface ApiLearningPathDto {
   title: string;
   goalType?: string;
   targetCefr: string;
+  sessionsPerWeek?: number;
   paceStatus: 'on_track' | 'at_risk' | 'off_track';
   milestones: ApiMilestoneDto[];
   evaluationNotes?: string;
+  assignedTeacherId?: string;
   assignedTeacherName?: string;
   monitoring?: ApiLearningMonitoringDto;
 }

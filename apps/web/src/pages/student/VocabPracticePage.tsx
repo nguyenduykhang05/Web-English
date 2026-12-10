@@ -236,8 +236,8 @@ function FlipLockedSrsBar({
           <Lock className="h-3.5 w-3.5" aria-hidden="true" />
           <span>
             {lang === 'vi'
-              ? 'Lật thẻ (Space) để mở khóa đánh giá SRS'
-              : 'Flip card (Space) to unlock SRS rating'}
+              ? 'Lật thẻ để đánh giá mức độ nhớ'
+              : 'Flip card to rate recall'}
           </span>
         </p>
       )}
@@ -958,9 +958,6 @@ export default function VocabPracticePage({
                             {cardDirection === 'en_vi' ? 'Anh → Việt' : 'Việt → Gõ Anh'}
                           </strong>
                         </button>
-                        <span className="font-mono text-ink-muted hidden sm:inline">
-                          Space: lật · A: nghe · 1–4: chấm SRS · N: sổ tay
-                        </span>
                       </div>
 
                       <div className="word-study-card relative min-h-[260px] p-6 sm:p-8 rounded-[10px] bg-subtle border border-hairline flex flex-col justify-between hover:border-hairline-strong ui-transition">
@@ -984,7 +981,7 @@ export default function VocabPracticePage({
                             })
                           }
                         />
-                        <div className="relative z-10 flex items-center justify-between gap-2">
+                        <div className="relative z-20 flex items-center justify-between gap-2">
                           <span className="font-mono text-xs text-ink-muted">
                             {lang === 'vi' ? 'Thẻ' : 'Card'} {cardIdx + 1}/{studyCards.length}
                           </span>
@@ -1096,11 +1093,11 @@ export default function VocabPracticePage({
                         <p className="text-center text-xs text-ink-muted pointer-events-none">
                           {flipped
                             ? lang === 'vi'
-                              ? 'Bấm vùng trống để lật lại mặt trước'
-                              : 'Tap card to flip back'
+                              ? 'Bấm để lật lại'
+                              : 'Tap to flip back'
                             : lang === 'vi'
-                              ? 'Bấm thẻ hoặc nhấn Space để xem đáp án'
-                              : 'Tap card or press Space to reveal'}
+                              ? 'Bấm để xem đáp án'
+                              : 'Tap to reveal'}
                         </p>
                       </div>
 
@@ -1213,10 +1210,6 @@ export default function VocabPracticePage({
                         <span>{autoplay ? 'Dừng tự động phát' : 'Tự động phát'}</span>
                       </button>
                     </div>
-
-                    <span className="hidden sm:inline font-mono text-ink-muted">
-                      Phím tắt: Space (lật) · A (nghe) · 1–4 (SRS) · ←/→ (chuyển thẻ) · Z (Zen) · N (sổ tay)
-                    </span>
                   </div>
                 </div>
               )}

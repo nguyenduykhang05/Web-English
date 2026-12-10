@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Navigate, Outlet, useLocation } from 'react-router-dom';
 import {
+  Award,
   Bell,
   BookOpen,
   Braces,
@@ -21,7 +22,9 @@ import {
   NotebookPen,
   Receipt,
   Settings,
+  ShieldCheck,
   ShoppingBag,
+  Sparkles,
   Sun,
   User,
   Users,
@@ -29,6 +32,7 @@ import {
   Wallet,
   Wrench,
   X,
+  Zap,
   type LucideIcon,
 } from 'lucide-react';
 import { io } from 'socket.io-client';
@@ -97,13 +101,18 @@ export const WORKSPACE_NAV: Record<UserRole, { to: string; label: string; descri
       },
       {
         to: '/teacher/students',
-        label: 'Học viên',
-        description: 'Duyệt lịch, quản lý lộ trình và giao bài',
+        label: 'Học viên & Lộ trình',
+        description: 'Duyệt lịch, lập lộ trình cá nhân hóa và giao bài',
+      },
+      {
+        to: '/teacher/final-review',
+        label: 'Đánh giá cuối khóa',
+        description: 'Đánh giá tiếp thu, chấm test cuối khóa và gửi phụ huynh',
       },
       {
         to: '/teacher/reports',
-        label: 'Đánh giá',
-        description: 'Nhận xét và ghi nhận năng lực học viên',
+        label: 'Nhận xét & Đầu vào',
+        description: 'Báo cáo sau buổi học và chấm bài đầu vào',
       },
       {
         to: '/teacher/availability',
@@ -135,6 +144,21 @@ export const WORKSPACE_NAV: Record<UserRole, { to: string; label: string; descri
         to: '/admin/enrollments',
         label: 'Học phí',
         description: 'Xác nhận học phí và quản lý ghi danh',
+      },
+      {
+        to: '/admin/quality',
+        label: 'Chất lượng giảng dạy',
+        description: 'Cảnh báo chất lượng và chỉ số đánh giá giáo viên',
+      },
+      {
+        to: '/admin/automation',
+        label: 'Tự động hóa',
+        description: 'Nhắc lịch, báo cáo định kỳ và đối soát webhook',
+      },
+      {
+        to: '/admin/ai',
+        label: 'Trợ lý AI',
+        description: 'Kiểm duyệt đề xuất và phân tích năng lực AI',
       },
       { to: '/admin/settings', label: 'Cài đặt', description: 'Chính sách và nhật ký hoạt động' },
     ],
@@ -178,6 +202,7 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   '/student/billing': Wallet,
   '/teacher': House,
   '/teacher/students': Users,
+  '/teacher/final-review': Award,
   '/teacher/reports': ClipboardCheck,
   '/teacher/availability': CalendarDays,
   '/teacher/earnings': Wallet,
@@ -188,6 +213,9 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   '/admin/enrollments': Wallet,
   '/admin/courses': Library,
   '/admin/placement': NotebookPen,
+  '/admin/quality': ShieldCheck,
+  '/admin/automation': Zap,
+  '/admin/ai': Sparkles,
   '/admin/settings': Settings,
 };
 
@@ -477,15 +505,30 @@ export default function AppShell({ forcedRole }: { forcedRole?: UserRole }) {
     admin: 'Quản trị đào tạo',
   }[role];
   const centerName = import.meta.env.VITE_CENTER_NAME?.trim() || 'WebEnglish';
+  const usesLeftSidebar = role === 'admin' || role === 'teacher';
+  const currentSectionLabel =
+    items.find((item) =>
+      item.to === '/' + role
+        ? location.pathname === item.to
+        : location.pathname.startsWith(item.to),
+    )?.label ?? roleCaption;
+
   return (
-    <div className={'workspace-shell has-top-nav workspace-' + role}>
+    <div
+      className={
+        'workspace-shell ' +
+        (usesLeftSidebar ? 'has-left-sidebar' : 'has-top-nav') +
+        ' workspace-' +
+        role
+      }
+    >
       <a className="skip-content" href="#role-content">
         Đến nội dung chính
       </a>
 
-      {/* Mobile slide-in navigation drawer */}
+      {/* Left sidebar (fixed on desktop for Admin/Teacher; slide-in drawer on mobile) */}
       <aside
-        aria-label="Menu điều hướng di động"
+        aria-label={usesLeftSidebar ? 'Menu điều hướng chính' : 'Menu điều hướng di động'}
         className={'ws-sidebar' + (menuOpen ? ' is-open' : '')}
       >
         <div className="ws-sidebar-header">
@@ -584,6 +627,18 @@ export default function AppShell({ forcedRole }: { forcedRole?: UserRole }) {
               </NavLink>
             </>
           )}
+          {usesLeftSidebar && (
+            <div className="ws-sidebar-user">
+              <span className="workspace-avatar">
+                {getInitials(authUser.fullName ?? authUser.email ?? 'U', 'U')}
+              </span>
+              <div className="ws-sidebar-user-meta">
+                <strong>{authUser.fullName ?? authUser.email}</strong>
+                <span>{role === 'admin' ? 'Quản trị viên' : 'Giáo viên'}</span>
+              </div>
+            </div>
+          )}
+
           <button
             type="button"
             className="ws-footer-btn"
@@ -630,36 +685,42 @@ export default function AppShell({ forcedRole }: { forcedRole?: UserRole }) {
               >
                 {menuOpen ? <X size={18} /> : <Menu size={18} />}
               </button>
-              <Link to={'/' + role} aria-label="Trang chủ" className="ws-sidebar-brand">
-                <MascotSvg className="brand-mascot" />
-                <div className="ws-sidebar-brand-copy">
-                  <span className="school-wordmark">{centerName}</span>
-                  <span className="ws-role-caption">{roleCaption}</span>
-                </div>
-              </Link>
+              {usesLeftSidebar ? (
+                <span className="ws-topbar-page-title">{currentSectionLabel}</span>
+              ) : (
+                <Link to={'/' + role} aria-label="Trang chủ" className="ws-sidebar-brand">
+                  <MascotSvg className="brand-mascot" />
+                  <div className="ws-sidebar-brand-copy">
+                    <span className="school-wordmark">{centerName}</span>
+                    <span className="ws-role-caption">{roleCaption}</span>
+                  </div>
+                </Link>
+              )}
             </div>
 
-            <nav aria-label="Điều hướng chính" className="ws-topnav">
-              {items.map((item) => {
-                const Icon = NAV_ICONS[item.to] ?? BookOpen;
-                return (
-                  <NavLink
-                    key={item.to}
-                    end={item.to === '/' + role}
-                    to={item.to}
-                    className="ws-topnav-item"
-                  >
-                    <Icon size={16} strokeWidth={1.8} aria-hidden="true" />
-                    <span>{item.label}</span>
-                    {item.to === '/student/vocab' && dueVocabCount > 0 && (
-                      <span className="workspace-nav-badge" title="Thẻ từ vựng tới hạn ôn">
-                        {dueVocabCount}
-                      </span>
-                    )}
-                  </NavLink>
-                );
-              })}
-            </nav>
+            {!usesLeftSidebar && (
+              <nav aria-label="Điều hướng chính" className="ws-topnav">
+                {items.map((item) => {
+                  const Icon = NAV_ICONS[item.to] ?? BookOpen;
+                  return (
+                    <NavLink
+                      key={item.to}
+                      end={item.to === '/' + role}
+                      to={item.to}
+                      className="ws-topnav-item"
+                    >
+                      <Icon size={16} strokeWidth={1.8} aria-hidden="true" />
+                      <span>{item.label}</span>
+                      {item.to === '/student/vocab' && dueVocabCount > 0 && (
+                        <span className="workspace-nav-badge" title="Thẻ từ vựng tới hạn ôn">
+                          {dueVocabCount}
+                        </span>
+                      )}
+                    </NavLink>
+                  );
+                })}
+              </nav>
+            )}
 
             <div className="workspace-utilities">
               <WorkspaceSearch items={searchItems} />

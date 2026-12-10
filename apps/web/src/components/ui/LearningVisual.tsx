@@ -72,7 +72,7 @@ export function MotionToggle({ compact = false }: { compact?: boolean }) {
 export function LearningVisual(props: { icon?: LucideIcon; showCaption?: boolean }) {
   const vi = useUIStore((state) => state.lang === 'vi');
   const paused = useUIStore((state) => state.motionPaused);
-  const showCaption = props.showCaption ?? true;
+  const showCaption = props.showCaption ?? false;
   const frameRef = useRef<HTMLElement>(null);
   const tiltFrame = useRef(0);
 
@@ -135,10 +135,6 @@ export function LearningVisual(props: { icon?: LucideIcon; showCaption?: boolean
             }
           />
           <div className="hero-photo-scrim" aria-hidden="true" />
-          <div className="hero-photo-live" aria-hidden="true">
-            <span className="hero-live-dot" />
-            <span>{vi ? '1 kèm 1 · Trực tiếp' : '1-on-1 · Live'}</span>
-          </div>
           {showCaption && (
             <figcaption className="hero-photo-caption">
               <strong>

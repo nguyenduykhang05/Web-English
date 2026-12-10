@@ -57,10 +57,10 @@ export function formatLocalDateTime(
 }
 
 export const SKILL_LABELS: Record<SkillKey, { vi: string; en: string }> = {
-  listening: { vi: 'Nghe (Listening)', en: 'Listening' },
-  speaking: { vi: 'Nói (Speaking)', en: 'Speaking' },
-  reading: { vi: 'Đọc (Reading)', en: 'Reading' },
-  writing: { vi: 'Viết (Writing)', en: 'Writing' },
+  listening: { vi: 'Nghe', en: 'Listening' },
+  speaking: { vi: 'Nói', en: 'Speaking' },
+  reading: { vi: 'Đọc', en: 'Reading' },
+  writing: { vi: 'Viết', en: 'Writing' },
   vocabulary: { vi: 'Từ vựng', en: 'Vocabulary' },
   grammar: { vi: 'Ngữ pháp', en: 'Grammar' },
   pronunciation: { vi: 'Phát âm', en: 'Pronunciation' },

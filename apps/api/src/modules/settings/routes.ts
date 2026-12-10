@@ -4,6 +4,7 @@ import {
   getAuditLogsController,
   getSettingsController,
   putSettingController,
+  runAutomationJobController,
 } from './controllers/setting.controller.js';
 
 const router = Router();
@@ -11,5 +12,6 @@ const router = Router();
 router.get('/', requireAuth, requireRole('admin'), getSettingsController);
 router.put('/', requireAuth, requireRole('admin'), putSettingController);
 router.get('/audit-logs', requireAuth, requireRole('admin'), getAuditLogsController);
+router.post('/automation/run', requireAuth, requireRole('admin'), runAutomationJobController);
 
 export default router;

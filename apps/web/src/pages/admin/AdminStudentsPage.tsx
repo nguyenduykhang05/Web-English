@@ -1,13 +1,56 @@
 import { SectionBanner } from '@/components/ui/SectionBanner';
 import { useCallback, useEffect, useState } from 'react';
-import { BarChart3, Download, Eye, Link2, RefreshCw, Search, Users } from 'lucide-react';
-import { apiJson, ensureAdminSession, getAccessToken } from '@/lib/apiClient';
+import {
+  ArrowLeft,
+  BarChart3,
+  BookOpen,
+  Download,
+  Eye,
+  Link2,
+  Mail,
+  RefreshCw,
+  Search,
+  Send,
+  Users,
+} from 'lucide-react';
+import {
+  apiJson,
+  ensureAdminSession,
+  getAccessToken,
+  type ApiEnrollmentDto,
+  type ApiLearningPathDto,
+  type ApiSessionDto,
+} from '@/lib/apiClient';
+import { COURSE_TRACKS, getTrackByGoalType, resolveUnlockedLevelIndex } from '@/lib/courseTracksCatalog';
+import { formatLocalDateTime } from '@/lib/utils';
 import { useUIStore } from '@/stores/useUIStore';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { Modal } from '@/components/ui/Modal';
 import { Panel } from '@/components/ui/Panel';
 import { LoadingSkeleton } from '@/components/ui/States';
+import '@/components/ops/opsWorkspace.css';
+
+interface StudentDigestResponse {
+  currentCefr: string | null;
+  targetCefr: string | null;
+  attendance: {
+    completed: number;
+    missed: number;
+    upcoming: number;
+    totalStudyMinutes: number;
+  };
+  homework: { total: number; completed: number; completionRate: number };
+  skillGrowth: { skill: string; startScore: number; endScore: number; delta: number }[];
+  weaknesses: string[];
+  highlights: {
+    sessionId: string;
+    summary: string;
+    strengths: string[];
+    weaknesses: string[];
+    nextFocus?: string;
+    submittedAt?: string;
+  }[];
+}
 
 export interface StudentItem {
   id: string;
@@ -95,6 +138,55 @@ export default function AdminStudentsPage() {
   const [exportingCsv, setExportingCsv] = useState(false);
   const [parentLinkUrl, setParentLinkUrl] = useState('');
   const [creatingParentLink, setCreatingParentLink] = useState(false);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [sendingDigest, setSendingDigest] = useState(false);
+  const [studentDigest, setStudentDigest] = useState<StudentDigestResponse | null>(null);
+  const [studentPath, setStudentPath] = useState<ApiLearningPathDto | null>(null);
+  const [studentEnrollments, setStudentEnrollments] = useState<ApiEnrollmentDto[]>([]);
+  const [studentSessions, setStudentSessions] = useState<ApiSessionDto[]>([]);
+
+  const loadStudentDetail = useCallback(async (student: StudentItem) => {
+    setSelectedStudent(student);
+    setParentLinkUrl('');
+    setDetailLoading(true);
+    await ensureAdminSession();
+    const [digestRes, pathRes, enrollRes, sesRes] = await Promise.all([
+      apiJson<StudentDigestResponse>(`/api/v1/reports/students/${student.userId}/digest?days=180`),
+      apiJson<ApiLearningPathDto | null>(`/api/v1/learning-paths/student/${student.userId}`),
+      apiJson<ApiEnrollmentDto[]>('/api/v1/enrollments'),
+      apiJson<{ items: ApiSessionDto[] }>(`/api/v1/sessions?studentId=${student.userId}&limit=30`),
+    ]);
+    setStudentDigest(digestRes.ok ? digestRes.data : null);
+    setStudentPath(pathRes.ok ? pathRes.data : null);
+    setStudentEnrollments(
+      enrollRes.ok
+        ? enrollRes.data.filter(
+            (e) =>
+              e.studentId === student.userId &&
+              !['cancelled', 'churned'].includes(e.status),
+          )
+        : [],
+    );
+    setStudentSessions(sesRes.ok ? sesRes.data.items ?? [] : []);
+    setDetailLoading(false);
+  }, []);
+
+  const handleSendGuardianDigest = async (studentUserId: string) => {
+    setSendingDigest(true);
+    await ensureAdminSession();
+    const res = await apiJson(`/api/v1/reports/students/${studentUserId}/digest/send`, {
+      method: 'POST',
+      body: JSON.stringify({ days: 90 }),
+    });
+    setSendingDigest(false);
+    pushToast({
+      tone: res.ok ? 'success' : 'danger',
+      title: res.ok
+        ? 'Đã gửi báo cáo năng lực & chuyên cần tới phụ huynh / học viên'
+        : 'Chưa gửi được báo cáo phụ huynh',
+      description: res.ok ? undefined : res.message,
+    });
+  };
 
   const handleCopyParentLink = async (studentUserId: string) => {
     setCreatingParentLink(true);
@@ -246,6 +338,398 @@ export default function AdminStudentsPage() {
     (s) => s.lifecycleStatus === 'lead' || s.lifecycleStatus === 'trial',
   ).length;
   const totalRemainingSessions = students.reduce((acc, s) => acc + (s.remainingSessions || 0), 0);
+
+  if (selectedStudent) {
+    const activeEnrollment =
+      studentEnrollments.find((e) => e.status === 'active') ?? studentEnrollments[0];
+    const completedSessions = studentSessions.filter((s) => s.status === 'completed');
+    const upcomingSessions = studentSessions
+      .filter((s) => s.status === 'scheduled' || s.status === 'in_progress')
+      .slice(0, 4);
+    const track =
+      getTrackByGoalType(selectedStudent.goal?.goalType ?? studentPath?.goalType) ??
+      COURSE_TRACKS[0];
+    const unlockedIdx = Math.max(
+      0,
+      resolveUnlockedLevelIndex(track, selectedStudent.currentCefr ?? 'A1', true),
+    );
+    const coreSkills = [
+      { key: 'listening', label: 'Nghe (Listening)' },
+      { key: 'speaking', label: 'Nói (Speaking)' },
+      { key: 'reading', label: 'Đọc (Reading)' },
+      { key: 'writing', label: 'Viết (Writing)' },
+    ] as const;
+    const extraSkills = [
+      { key: 'vocabulary', label: 'Từ vựng' },
+      { key: 'grammar', label: 'Ngữ pháp' },
+      { key: 'pronunciation', label: 'Phát âm' },
+    ] as const;
+    const growthMap = new Map(
+      (studentDigest?.skillGrowth ?? []).map((g) => [g.skill, g]),
+    );
+    const scoredCore = coreSkills.map((sk) => {
+      const growth = growthMap.get(sk.key);
+      const rawScore =
+        selectedStudent.skillScores?.[sk.key as keyof typeof selectedStudent.skillScores] ??
+        growth?.endScore ??
+        0;
+      const measured =
+        selectedStudent.measuredSkills?.includes(sk.key) || (growth?.endScore ?? 0) > 0;
+      return { ...sk, score: Math.round(rawScore), delta: growth?.delta ?? 0, measured };
+    });
+    const lowestCore = [...scoredCore]
+      .filter((s) => s.measured)
+      .sort((a, b) => a.score - b.score)[0];
+
+    return (
+      <div className="space-y-5">
+        <div className="ops-head">
+          <div>
+            <div className="ops-breadcrumb">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedStudent(null);
+                  setParentLinkUrl('');
+                }}
+              >
+                Học viên
+              </button>
+              <span>›</span>
+              <span>{selectedStudent.user.fullName}</span>
+            </div>
+            <div className="ops-head-title-row">
+              <h1>Hồ sơ năng lực: {selectedStudent.user.fullName}</h1>
+              <Badge tone={LIFECYCLE_TONES[selectedStudent.lifecycleStatus]}>
+                {selectedStudent.lifecycleStatus.toUpperCase()}
+              </Badge>
+            </div>
+            <p>
+              Hồ sơ năng lực 7 kỹ năng, mục tiêu, lộ trình riêng và tiến bộ sau từng buổi học 1-1.
+            </p>
+          </div>
+
+          <div className="ops-head-actions">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setSelectedStudent(null);
+                setParentLinkUrl('');
+              }}
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Danh sách học viên</span>
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={creatingParentLink}
+              onClick={() => void handleCopyParentLink(selectedStudent.userId)}
+            >
+              <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{creatingParentLink ? 'Đang tạo...' : 'Link phụ huynh'}</span>
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={sendingDigest}
+              onClick={() => void handleSendGuardianDigest(selectedStudent.userId)}
+            >
+              <Send className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{sendingDigest ? 'Đang gửi...' : 'Gửi báo cáo phụ huynh'}</span>
+            </Button>
+          </div>
+        </div>
+
+        {detailLoading ? (
+          <LoadingSkeleton rows={6} />
+        ) : (
+          <div className="ops-split">
+            {/* Left Rail: Identity + Guardian + Package */}
+            <div className="ops-surface">
+              <section className="ops-section">
+                <div className="ops-identity">
+                  <div className="ops-avatar">
+                    {selectedStudent.user.fullName.trim().charAt(0).toUpperCase()}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-[var(--text-primary)] truncate">
+                      {selectedStudent.user.fullName}
+                    </div>
+                    <div className="text-xs text-[var(--text-secondary)] truncate">
+                      {selectedStudent.user.email}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="ops-kv-list">
+                  <div className="ops-kv-row">
+                    <span className="ops-kv-lbl">Trình độ CEFR</span>
+                    <span className="ops-kv-val">{selectedStudent.currentCefr ?? 'Chưa test'}</span>
+                  </div>
+                  <div className="ops-kv-row">
+                    <span className="ops-kv-lbl">Giáo viên phụ trách</span>
+                    <span className="ops-kv-val">
+                      {activeEnrollment?.teacherName ??
+                        studentPath?.assignedTeacherName ??
+                        'Chưa phân công'}
+                    </span>
+                  </div>
+                  <div className="ops-kv-row">
+                    <span className="ops-kv-lbl">Khóa đang học</span>
+                    <span className="ops-kv-val">
+                      {activeEnrollment?.courseTitle ?? track.title}
+                    </span>
+                  </div>
+                  <div className="ops-kv-row">
+                    <span className="ops-kv-lbl">Mục tiêu</span>
+                    <span className="ops-kv-val">
+                      {selectedStudent.goal?.goalType
+                        ? GOAL_LABELS[selectedStudent.goal.goalType]?.vi ||
+                          selectedStudent.goal.goalType
+                        : 'Chưa xác định'}
+                      {selectedStudent.goal?.targetScore
+                        ? ` (${selectedStudent.goal.targetScore})`
+                        : ''}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="pt-3 mt-3 border-t border-[var(--border)]">
+                  <span className="block text-[11px] font-medium text-[var(--text-secondary)] mb-2">
+                    Trạng thái vòng đời học viên
+                  </span>
+                  <div className="ops-pill-group">
+                    {(['lead', 'trial', 'active', 'paused', 'completed'] as const).map((st) => (
+                      <button
+                        key={st}
+                        type="button"
+                        disabled={updatingStatus || selectedStudent.lifecycleStatus === st}
+                        onClick={() => void handleUpdateLifecycleStatus(st)}
+                        className={`ops-pill-btn ${
+                          selectedStudent.lifecycleStatus === st ? 'ops-pill-btn--active' : ''
+                        }`}
+                      >
+                        {st.toUpperCase()}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </section>
+
+              <section className="ops-section">
+                <div className="ops-section-head">
+                  <h2 className="ops-section-title">Phụ huynh &amp; Liên hệ</h2>
+                </div>
+                <div className="ops-kv-list">
+                  <div className="ops-kv-row">
+                    <span className="ops-kv-lbl">Người giám hộ</span>
+                    <span className="ops-kv-val">
+                      {selectedStudent.guardian?.fullName || 'Chưa khai báo'}
+                    </span>
+                  </div>
+                  <div className="ops-kv-row">
+                    <span className="ops-kv-lbl">Email nhận tin</span>
+                    <span className="ops-kv-val">
+                      {selectedStudent.guardian?.email || selectedStudent.user.email}
+                    </span>
+                  </div>
+                  <div className="ops-kv-row">
+                    <span className="ops-kv-lbl">Số điện thoại</span>
+                    <span className="ops-kv-val">
+                      {selectedStudent.guardian?.phone || selectedStudent.user.phone || '—'}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-1.5 mt-3">
+                  <Badge tone="confirmed">
+                    <Mail className="h-3 w-3 mr-1 inline" />
+                    Email
+                  </Badge>
+                  <Badge tone="neutral">Cổng phụ huynh chỉ đọc</Badge>
+                </div>
+                {parentLinkUrl && (
+                  <input
+                    type="text"
+                    readOnly
+                    value={parentLinkUrl}
+                    aria-label="Liên kết báo cáo phụ huynh"
+                    className="mt-3 w-full h-8 px-2.5 rounded-[6px] border border-[var(--border)] bg-[var(--background)] font-mono text-[11px] text-[var(--text-primary)]"
+                  />
+                )}
+              </section>
+
+              <section className="ops-section">
+                <div className="ops-section-head">
+                  <h2 className="ops-section-title">Gói học &amp; Buổi 1-1</h2>
+                </div>
+                <div className="flex items-baseline gap-1.5">
+                  <span className="text-2xl font-semibold text-[var(--text-primary)] tabular-nums">
+                    {selectedStudent.remainingSessions}
+                  </span>
+                  <span className="text-xs text-[var(--text-secondary)]">
+                    / {activeEnrollment?.purchasedSessions ?? selectedStudent.remainingSessions} buổi
+                    còn lại
+                  </span>
+                </div>
+                <p className="text-xs text-[var(--text-secondary)] mt-1">
+                  Đã học {completedSessions.length} buổi · Sắp học {upcomingSessions.length} buổi
+                </p>
+                {activeEnrollment?.expiresAt && (
+                  <p className="text-xs text-[var(--text-muted)] mt-1">
+                    Hạn sử dụng đến{' '}
+                    {formatLocalDateTime(activeEnrollment.expiresAt, 'Asia/Ho_Chi_Minh').dateLabel}
+                  </p>
+                )}
+              </section>
+            </div>
+
+            {/* Right Main Surface: Competency + Personalized Path + Per-session Progress */}
+            <div className="ops-surface">
+              <section className="ops-section">
+                <div className="ops-section-head">
+                  <h2 className="ops-section-title">
+                    <BarChart3 className="h-4 w-4 text-[var(--accent-text)]" aria-hidden="true" />
+                    <span>Hồ sơ năng lực (4 kỹ năng cốt lõi &amp; 3 bổ trợ)</span>
+                  </h2>
+                  <Badge tone="confirmed">
+                    CEFR {selectedStudent.currentCefr ?? 'A1'}
+                    {studentDigest?.targetCefr ? ` → ${studentDigest.targetCefr}` : ''}
+                  </Badge>
+                </div>
+
+                <div className="ops-skill-list">
+                  {scoredCore.map((sk) => (
+                    <div key={sk.key} className="ops-skill-row">
+                      <div className="ops-skill-meta">
+                        <span className="ops-skill-name">{sk.label}</span>
+                        <div className="flex items-center gap-2">
+                          <span className="ops-skill-score">
+                            {sk.measured ? `${sk.score}/100` : 'Chưa đo'}
+                          </span>
+                          {sk.delta !== 0 && (
+                            <Badge tone={sk.delta > 0 ? 'completed' : 'alert'}>
+                              {sk.delta > 0 ? `+${sk.delta}` : sk.delta}
+                            </Badge>
+                          )}
+                        </div>
+                      </div>
+                      <div className="ops-bar-track">
+                        <div
+                          className="ops-bar-fill"
+                          style={{ width: `${Math.min(100, Math.max(0, sk.score))}%` }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4 pt-3 border-t border-[var(--border)]">
+                  {extraSkills.map((sk) => {
+                    const score =
+                      selectedStudent.skillScores?.[
+                        sk.key as keyof typeof selectedStudent.skillScores
+                      ] ?? 0;
+                    const measured = selectedStudent.measuredSkills?.includes(sk.key);
+                    return (
+                      <div key={sk.key} className="flex items-center justify-between text-xs">
+                        <span className="text-[var(--text-secondary)]">{sk.label}</span>
+                        <span className="font-mono font-semibold text-[var(--accent-text)]">
+                          {measured ? `${Math.round(score)}/100` : 'Chưa đo'}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {lowestCore && (
+                  <div className="ops-notice mt-4">
+                    Điểm thấp nhất hiện tại: <strong>{lowestCore.label}</strong> ({lowestCore.score}
+                    /100). Khuyến nghị giáo viên tăng cường bài tập thực hành kỹ năng này.
+                  </div>
+                )}
+              </section>
+
+              <section className="ops-section">
+                <div className="ops-section-head">
+                  <h2 className="ops-section-title">
+                    <BookOpen className="h-4 w-4 text-[var(--accent-text)]" aria-hidden="true" />
+                    <span>Lộ trình riêng: {track.title}</span>
+                  </h2>
+                  <span className="ops-section-sub">
+                    {studentPath?.milestones.length
+                      ? `${studentPath.milestones.length} chặng đang theo dõi`
+                      : `${track.levels.length} bậc đào tạo`}
+                  </span>
+                </div>
+
+                <div className="ops-roadmap-steps">
+                  {track.levels.slice(0, 6).map((lv, idx) => {
+                    const stateCls =
+                      idx < unlockedIdx
+                        ? 'ops-roadmap-step--done'
+                        : idx === unlockedIdx
+                          ? 'ops-roadmap-step--current'
+                          : '';
+                    return (
+                      <div key={lv.id} className={`ops-roadmap-step ${stateCls}`}>
+                        <div className="flex items-center justify-between gap-1 text-[11px] font-mono text-[var(--text-muted)]">
+                          <span>Bậc {idx + 1}</span>
+                          <span>{lv.sessionsCount} buổi</span>
+                        </div>
+                        <p className="text-xs font-semibold text-[var(--text-primary)] truncate">
+                          {lv.name}
+                        </p>
+                        <p className="text-[11px] text-[var(--text-secondary)]">{lv.rangeLabel}</p>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+
+              <section className="ops-section">
+                <div className="ops-section-head">
+                  <h2 className="ops-section-title">Tiến bộ sau từng buổi học</h2>
+                  <span className="ops-section-sub">
+                    {studentDigest?.highlights.length ?? 0} báo cáo gần đây
+                  </span>
+                </div>
+
+                {studentDigest?.highlights && studentDigest.highlights.length > 0 ? (
+                  <div className="ops-row-list">
+                    {studentDigest.highlights.map((hl) => (
+                      <div key={hl.sessionId} className="ops-row">
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="font-semibold text-[var(--text-primary)]">
+                            {hl.summary}
+                          </span>
+                          <span className="font-mono text-[11px] text-[var(--text-muted)] shrink-0">
+                            {hl.submittedAt
+                              ? formatLocalDateTime(hl.submittedAt, 'Asia/Ho_Chi_Minh').dateLabel
+                              : ''}
+                          </span>
+                        </div>
+                        {hl.nextFocus && (
+                          <p className="text-xs text-[var(--accent-text)]">
+                            Trọng tâm tiếp theo: {hl.nextFocus}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    Chưa có báo cáo buổi học nào được giáo viên gửi trong 180 ngày qua.
+                  </p>
+                )}
+              </section>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -491,11 +975,11 @@ export default function AdminStudentsPage() {
                         <Button
                           variant="secondary"
                           size="sm"
-                          onClick={() => setSelectedStudent(st)}
+                          onClick={() => void loadStudentDetail(st)}
                           className="gap-1.5"
                         >
                           <Eye className="h-3.5 w-3.5" />
-                          <span>{lang === 'vi' ? 'Hồ sơ & 7 kỹ năng' : 'Profile'}</span>
+                          <span>{lang === 'vi' ? 'Hồ sơ năng lực' : 'Profile'}</span>
                         </Button>
                       </td>
                     </tr>
@@ -506,164 +990,6 @@ export default function AdminStudentsPage() {
           </div>
         )}
       </Panel>
-
-      {/* Student Details & 7 Skills Modal */}
-      {selectedStudent && (
-        <Modal
-          open={Boolean(selectedStudent)}
-          onClose={() => setSelectedStudent(null)}
-          title={lang === 'vi' ? 'Chi tiết hồ sơ học viên' : 'Student Competency Profile'}
-        >
-          <div className="space-y-5">
-            {/* Basic Info */}
-            <div className="flex items-center gap-3.5 p-3.5 rounded-xl bg-subtle/70 border border-hairline">
-              <div className="h-12 w-12 rounded-full bg-accent/20 text-accent font-bold text-lg flex items-center justify-center shrink-0">
-                {selectedStudent.user.fullName.trim().charAt(0).toUpperCase()}
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="font-bold text-base text-ink flex items-center gap-2">
-                  <span>{selectedStudent.user.fullName}</span>
-                  <span
-                    className={`px-2 py-0.5 rounded-full text-xs font-bold border ${CEFR_COLORS[selectedStudent.currentCefr ?? '']}`}
-                  >
-                    CEFR {selectedStudent.currentCefr}
-                  </span>
-                </div>
-                <div className="text-xs text-ink-muted mt-0.5 flex flex-wrap gap-x-3">
-                  <span>{selectedStudent.user.email}</span>
-                  {selectedStudent.user.phone && <span>SĐT: {selectedStudent.user.phone}</span>}
-                </div>
-              </div>
-            </div>
-
-            {/* 7 Skills Mastery Breakdown */}
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <div className="text-xs font-bold text-ink flex items-center gap-1.5">
-                  <BarChart3 className="h-4 w-4 text-accent" />
-                  <span>
-                    {lang === 'vi'
-                      ? 'Điểm số 7 kỹ năng cốt lõi (0 - 100)'
-                      : '7 Skills Mastery (0 - 100)'}
-                  </span>
-                </div>
-                <span className="text-[11px] text-ink-muted">
-                  {lang === 'vi' ? 'Cập nhật theo trọng số EMA' : 'EMA updated'}
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                {[
-                  { key: 'listening', labelVi: 'Listening (Nghe)', labelEn: 'Listening' },
-                  { key: 'speaking', labelVi: 'Speaking (Nói)', labelEn: 'Speaking' },
-                  { key: 'reading', labelVi: 'Reading (Đọc)', labelEn: 'Reading' },
-                  { key: 'writing', labelVi: 'Writing (Viết)', labelEn: 'Writing' },
-                  { key: 'vocabulary', labelVi: 'Vocabulary (Từ vựng)', labelEn: 'Vocabulary' },
-                  { key: 'grammar', labelVi: 'Grammar (Ngữ pháp)', labelEn: 'Grammar' },
-                  {
-                    key: 'pronunciation',
-                    labelVi: 'Pronunciation (Phát âm)',
-                    labelEn: 'Pronunciation',
-                  },
-                ].map((sk) => {
-                  const score =
-                    selectedStudent.skillScores?.[
-                      sk.key as keyof typeof selectedStudent.skillScores
-                    ] ?? 0;
-                  return (
-                    <div
-                      key={sk.key}
-                      className="p-2.5 rounded-lg border border-hairline bg-surface"
-                    >
-                      <div className="flex items-center justify-between text-xs font-semibold text-ink mb-1">
-                        <span>{lang === 'vi' ? sk.labelVi : sk.labelEn}</span>
-                        <span className="text-accent font-bold">
-                          {selectedStudent.measuredSkills?.includes(sk.key)
-                            ? score
-                            : 'Chưa đánh giá'}
-                        </span>
-                      </div>
-                      <div className="w-full h-1.5 rounded-full bg-subtle overflow-hidden">
-                        <div
-                          className="h-full bg-accent rounded-full transition-all duration-500"
-                          style={{ width: `${Math.min(100, Math.max(0, score))}%` }}
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Lifecycle Status Controller */}
-            <div className="p-3.5 rounded-xl border border-hairline bg-subtle/50">
-              <div className="text-xs font-bold text-ink mb-2">
-                {lang === 'vi'
-                  ? 'Cập nhật trạng thái vòng đời học viên'
-                  : 'Update Student Lifecycle Status'}
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {(['lead', 'trial', 'active', 'paused', 'completed'] as const).map((st) => (
-                  <button
-                    key={st}
-                    type="button"
-                    disabled={updatingStatus || selectedStudent.lifecycleStatus === st}
-                    onClick={() => handleUpdateLifecycleStatus(st)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
-                      selectedStudent.lifecycleStatus === st
-                        ? 'bg-ink text-surface border-ink shadow-xs'
-                        : 'bg-surface hover:bg-hover border-hairline text-ink-secondary'
-                    } disabled:opacity-50`}
-                  >
-                    {st.toUpperCase()}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="p-3.5 rounded-xl border border-hairline bg-subtle/50 space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <div className="text-xs font-bold text-ink">Cổng theo dõi dành cho Phụ huynh</div>
-                  <p className="text-[11px] text-ink-secondary">
-                    Gửi đường dẫn chỉ đọc để phụ huynh xem lịch học, chuyên cần và nhận xét sau mỗi buổi.
-                  </p>
-                </div>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  disabled={creatingParentLink}
-                  onClick={() => void handleCopyParentLink(selectedStudent.userId)}
-                >
-                  <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{creatingParentLink ? 'Đang tạo...' : 'Tạo & sao chép Link Phụ huynh'}</span>
-                </Button>
-              </div>
-              {parentLinkUrl && (
-                <input
-                  type="text"
-                  readOnly
-                  value={parentLinkUrl}
-                  className="w-full h-8 px-2.5 rounded border border-hairline bg-surface font-mono text-[11px] text-ink"
-                />
-              )}
-            </div>
-
-            <div className="flex justify-end pt-2">
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  setSelectedStudent(null);
-                  setParentLinkUrl('');
-                }}
-              >
-                {lang === 'vi' ? 'Đóng' : 'Close'}
-              </Button>
-            </div>
-          </div>
-        </Modal>
-      )}
     </div>
   );
 }

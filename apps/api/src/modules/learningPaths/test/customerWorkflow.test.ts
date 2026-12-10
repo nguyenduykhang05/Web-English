@@ -361,5 +361,24 @@ describe('Customer learning journey and official assessment integrity', () => {
     res = await request(app).get('/api/v1/learning-paths/journey/me').set('Authorization', auth(student));
     expect(res.status).toBe(200);
     expect(res.body.data.stage).toBe(3);
+
+    // 5. Updating goal while enrolled creates a proposed path, but active learners stay on stage 3 instead of regressing to stage 1
+    await LearningPath.create({
+      studentId: student.id,
+      title: 'Updated IELTS target plan',
+      goalType: 'ielts',
+      targetCefr: 'C1',
+      createdAt: new Date(Date.now() + 20_000),
+      milestones: buildPersonalizedMilestones({
+        scores,
+        goal: 'ielts',
+        currentCefr: 'B1',
+        targetCefr: 'C1',
+        totalSessions: 12,
+      }),
+    });
+    res = await request(app).get('/api/v1/learning-paths/journey/me').set('Authorization', auth(student));
+    expect(res.status).toBe(200);
+    expect(res.body.data.stage).toBe(3);
   });
 });

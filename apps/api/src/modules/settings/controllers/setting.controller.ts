@@ -3,10 +3,28 @@ import { z } from 'zod';
 import { UpsertSettingBodySchema } from '@webenglish/shared';
 import { AppError } from '../../../middleware/errorHandler.js';
 import {
+  runNoShowSweeperJob,
+  runOverdueReportsSweeperJob,
+  runRenewalRemindersJob,
+  runSessionRemindersJob,
+  runWeeklyProgressDigestJob,
+} from '../../../jobs/sessionJobs.js';
+import { AuditLog } from '../models/auditLog.model.js';
+import {
   listAllSettings,
   listAuditLogs,
   upsertSetting,
 } from '../services/setting.service.js';
+
+const RunAutomationJobSchema = z.object({
+  job: z.enum([
+    'session_reminders',
+    'renewal_reminders',
+    'weekly_digest',
+    'overdue_reports',
+    'no_show_sweeper',
+  ]),
+});
 
 const AuditLogQuerySchema = z.object({
   action: z.string().trim().max(120).optional(),
@@ -58,6 +76,50 @@ export async function getAuditLogsController(
     const query = AuditLogQuerySchema.parse(req.query);
     const data = await listAuditLogs(query);
     res.json({ data });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function runAutomationJobController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    if (!req.user) {
+      throw new AppError(401, 'UNAUTHORIZED', 'Unauthorized');
+    }
+    const { job } = RunAutomationJobSchema.parse(req.body);
+    let summary: Record<string, unknown>;
+    if (job === 'session_reminders') {
+      summary = await runSessionRemindersJob();
+    } else if (job === 'renewal_reminders') {
+      summary = await runRenewalRemindersJob();
+    } else if (job === 'weekly_digest') {
+      summary = await runWeeklyProgressDigestJob();
+    } else if (job === 'overdue_reports') {
+      summary = await runOverdueReportsSweeperJob();
+    } else {
+      summary = await runNoShowSweeperJob();
+    }
+
+    await AuditLog.create({
+      actorId: req.user.id,
+      action: `automation.manual_run.${job}`,
+      entity: 'AutomationJob',
+      entityId: job,
+      after: summary,
+      ip: req.ip,
+    });
+
+    res.json({
+      data: {
+        job,
+        ranAt: new Date().toISOString(),
+        summary,
+      },
+    });
   } catch (err) {
     next(err);
   }

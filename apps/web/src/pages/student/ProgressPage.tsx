@@ -152,11 +152,6 @@ export default function ProgressPage({
       <WorkspaceHeading
         title={inControlPanel ? 'Năng lực & Đánh giá' : 'Tiến độ & Lịch sử'}
         visual="insight"
-        description={
-          inControlPanel
-            ? 'Theo dõi hồ sơ 7 kỹ năng tiếng Anh, kết quả đánh giá sau buổi học và ghi chú từ vựng.'
-            : 'Theo dõi năng lực 7 kỹ năng, kết quả đánh giá và nhật ký làm bài trên lộ trình.'
-        }
         action={
           <Link className="workspace-button" to="/student/path?tab=assessment">
             Làm bài kiểm tra
@@ -344,7 +339,7 @@ export default function ProgressPage({
             </div>
             <div>
               <span className="block text-xs text-[var(--text-secondary)]">Từ vựng đã thuộc</span>
-              <strong className="text-[var(--text-primary)]">{digest.vocabMasteredCount} từ SRS</strong>
+              <strong className="text-[var(--text-primary)]">{digest.vocabMasteredCount} từ</strong>
             </div>
             <div>
               <span className="block text-xs text-[var(--text-secondary)]">Email phụ huynh</span>

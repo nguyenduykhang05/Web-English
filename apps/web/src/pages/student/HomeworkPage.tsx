@@ -12,7 +12,7 @@ import { PracticeHeading } from '@/components/ui/LearningActivities';
 const VocabPracticePage = lazy(() => import('./VocabPracticePage'));
 const AudioLabPage = lazy(() => import('./AudioLabPage'));
 
-export default function HomeworkPage() {
+export default function HomeworkPage({ embedded = false }: { embedded?: boolean } = {}) {
   const [params] = useSearchParams();
   const tab = params.get('tab');
   if (tab === 'vocab' || tab === 'audio' || tab === 'ipa') {
@@ -30,14 +30,14 @@ export default function HomeworkPage() {
       </Suspense>
     );
   }
-  return <Assignments />;
+  return <Assignments embedded={embedded} />;
 }
 
 function needsWork(item: ApiHomeworkDto) {
   return item.status === 'assigned' || item.status === 'overdue';
 }
 
-function Assignments() {
+function Assignments({ embedded = false }: { embedded?: boolean }) {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const sent = params.get('list') === 'sent';
@@ -59,15 +59,27 @@ function Assignments() {
 
   return (
     <div className="study-flow school-practice">
-      <PracticeHeading activity="homework" />
+      {!embedded && <PracticeHeading activity="homework" />}
       <div className="study-segment" role="group" aria-label="Danh sách bài tập">
-        <button type="button" aria-pressed={!sent} onClick={() => setParams({}, { replace: true })}>
+        <button
+          type="button"
+          aria-pressed={!sent}
+          onClick={() => {
+            const next = new URLSearchParams(params);
+            next.delete('list');
+            setParams(next, { replace: true });
+          }}
+        >
           Cần làm {items && <span>{items.filter(needsWork).length}</span>}
         </button>
         <button
           type="button"
           aria-pressed={sent}
-          onClick={() => setParams({ list: 'sent' }, { replace: true })}
+          onClick={() => {
+            const next = new URLSearchParams(params);
+            next.set('list', 'sent');
+            setParams(next, { replace: true });
+          }}
         >
           Đã gửi
         </button>

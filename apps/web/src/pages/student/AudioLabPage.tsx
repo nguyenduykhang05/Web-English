@@ -1614,11 +1614,6 @@ export default function AudioLabPage({
                   ))}
                 </div>
               </div>
-              <p className="text-[11px] text-ink-muted">
-                {lang === 'vi'
-                  ? 'Chọn một bài để nghe và đọc theo.'
-                  : 'Pick a lesson to listen and repeat.'}
-              </p>
             </div>
 
             <div className="space-y-3">
@@ -1730,10 +1725,6 @@ export default function AudioLabPage({
               ) : (
                 <h2 className="text-xl font-bold text-ink">Bảng 44 âm IPA chuẩn bản ngữ</h2>
               )}
-              <p className="text-xs sm:text-sm text-ink-secondary mt-0.5">
-                Bấm vào từng ký hiệu IPA để nghe phát âm, xem mẹo khẩu hình cho người Việt và các từ
-                ví dụ.
-              </p>
             </div>
             <div className="inline-flex p-1 rounded-full bg-subtle border border-hairline gap-1">
               <button

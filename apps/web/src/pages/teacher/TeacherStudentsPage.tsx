@@ -1,17 +1,31 @@
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, Link } from 'react-router-dom';
 import { WorkspaceHeading } from '@/components/ui/Workspace';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Award, Check, MailCheck, Plus, Sparkles, X } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Award,
+  CalendarClock,
+  Check,
+  Copy,
+  GripVertical,
+  MailCheck,
+  Plus,
+  Sparkles,
+  X,
+} from 'lucide-react';
 
 import {
   apiJson,
   getAccessToken,
+  getStoredAuthUser,
   mapApiMilestonesToView,
   type ApiAiLogDto,
   type ApiEnrollmentDto,
   type ApiCourseExamDto,
   type ApiHomeworkDto,
   type ApiLearningPathDto,
+  type ApiMilestoneDto,
   type ApiPracticeAttemptDto,
   type ApiPracticeMediaLessonDto,
   type ApiPracticeStatsDto,
@@ -29,6 +43,7 @@ import { Modal } from '@/components/ui/Modal';
 import { Panel } from '@/components/ui/Panel';
 import { SkillRadar } from '@/components/ui/SkillRadar';
 import { CourseResultDetails } from '@/components/placement/CourseResultDetails';
+import '@/components/ops/opsWorkspace.css';
 
 interface AssignedStudentRow {
   userId: string;
@@ -122,6 +137,31 @@ export default function TeacherStudentsPage() {
   const [examNotifyEmail, setExamNotifyEmail] = useState(true);
   const [examNotifySms, setExamNotifySms] = useState(true);
   const [gradingExam, setGradingExam] = useState(false);
+
+  // Item 15: Personalized Path Builder state
+  const [pathGoalFocus, setPathGoalFocus] = useState<'communication' | 'kids' | 'ielts' | 'business'>('communication');
+  const [pathPacePerWeek, setPathPacePerWeek] = useState<1 | 2 | 3>(2);
+  const [pathStartCefr, setPathStartCefr] = useState<string>('A2');
+  const [pathTargetCefr, setPathTargetCefr] = useState<string>('B1');
+  const [pathMilestonesDraft, setPathMilestonesDraft] = useState<ApiMilestoneDto[]>([]);
+  const [dragMilestoneId, setDragMilestoneId] = useState<string | null>(null);
+  const [showAddMilestoneForm, setShowAddMilestoneForm] = useState(false);
+  const [newMsTitle, setNewMsTitle] = useState('');
+  const [newMsSkill, setNewMsSkill] = useState<SkillKey>('speaking');
+  const [newMsCefr, setNewMsCefr] = useState<'A1' | 'A2' | 'B1' | 'B2' | 'C1' | 'C2'>('A2');
+  const [newMsSessions, setNewMsSessions] = useState(2);
+  const [newMsDesc, setNewMsDesc] = useState('');
+  const [suggestedFirstSlots, setSuggestedFirstSlots] = useState<
+    { startAt: string; endAt: string; label: string; selected: boolean }[]
+  >([]);
+  const [loadingFirstSlots, setLoadingFirstSlots] = useState(false);
+  const [pathSavingPlan, setPathSavingPlan] = useState(false);
+  const [pathSendingParent, setPathSendingParent] = useState(false);
+  const [pathDigest, setPathDigest] = useState<{
+    hasGuardianEmail?: boolean;
+    attendance?: { attended?: number; upcoming?: number };
+    highlights?: { summary?: string; strengths?: string[]; weaknesses?: string[]; nextFocus?: string }[];
+  } | null>(null);
 
   const loadStudentWorkspace = useCallback(async (studentUserId: string) => {
     const [pathRes, aiLogsRes, hwRes, shadowRes, statsRes, examsRes, enrollmentsRes] =
@@ -404,6 +444,90 @@ export default function TeacherStudentsPage() {
     void loadAssignedPath();
   }, [loadAssignedPath]);
 
+  const currentStudentIdForPath = assignedStudents.find((s) => s.userId === selectedStudentId)?.userId ?? assignedStudents[0]?.userId ?? '';
+
+  useEffect(() => {
+    const stu = assignedStudents.find((s) => s.userId === currentStudentIdForPath);
+    if (!stu) return;
+    setPathStartCefr(stu.currentCefr || 'A2');
+    setPathTargetCefr(livePath?.targetCefr || stu.goal?.targetCefr || 'B1');
+    const spw = livePath?.sessionsPerWeek;
+    if (spw === 1 || spw === 2 || spw === 3) {
+      setPathPacePerWeek(spw);
+    }
+    const goalRaw = (livePath?.goalType ?? stu.goal?.goalType ?? '').toLowerCase();
+    if (goalRaw === 'ielts' || goalRaw === 'toeic' || goalRaw.includes('cert')) {
+      setPathGoalFocus('ielts');
+    } else if (goalRaw === 'kids' || goalRaw.includes('school')) {
+      setPathGoalFocus('kids');
+    } else if (goalRaw === 'business') {
+      setPathGoalFocus('business');
+    } else {
+      setPathGoalFocus('communication');
+    }
+  }, [assignedStudents, currentStudentIdForPath, livePath?.goalType, livePath?.sessionsPerWeek, livePath?.targetCefr]);
+
+  useEffect(() => {
+    setPathMilestonesDraft(livePath?.milestones ?? []);
+  }, [livePath?._id, livePath?.milestones]);
+
+  useEffect(() => {
+    if (studentTab !== 'path' || !currentStudentIdForPath || !getAccessToken()) return;
+    let active = true;
+    void apiJson<{
+      hasGuardianEmail?: boolean;
+      attendance?: { attended?: number; upcoming?: number };
+      highlights?: { summary?: string; strengths?: string[]; weaknesses?: string[]; nextFocus?: string }[];
+    }>(`/api/v1/reports/students/${currentStudentIdForPath}/digest?days=90`).then((res) => {
+      if (active && res.ok) setPathDigest(res.data);
+    });
+    return () => {
+      active = false;
+    };
+  }, [currentStudentIdForPath, studentTab]);
+
+  useEffect(() => {
+    if (studentTab !== 'path' || !currentStudentIdForPath || !getAccessToken()) return;
+    const teacherId =
+      livePath?.assignedTeacherId ||
+      studentEnrollments.find((e) => e.teacherId)?.teacherId ||
+      getStoredAuthUser()?.id ||
+      '';
+    if (!teacherId) return;
+
+    let active = true;
+    setLoadingFirstSlots(true);
+    void apiJson<{
+      slots?: { startAt: string; endAt: string; teacherLocalLabel?: string }[];
+    }>(
+      `/api/v1/sessions/available-slots?teacherId=${encodeURIComponent(teacherId)}&studentId=${encodeURIComponent(currentStudentIdForPath)}&days=14&durationMinutes=60`,
+    ).then((res) => {
+      if (!active) return;
+      setLoadingFirstSlots(false);
+      if (res.ok && Array.isArray(res.data.slots)) {
+        setSuggestedFirstSlots(
+          res.data.slots.slice(0, 3).map((s) => ({
+            startAt: s.startAt,
+            endAt: s.endAt,
+            label: new Date(s.startAt).toLocaleString('vi-VN', {
+              weekday: 'short',
+              day: '2-digit',
+              month: '2-digit',
+              hour: '2-digit',
+              minute: '2-digit',
+            }),
+            selected: true,
+          })),
+        );
+      } else {
+        setSuggestedFirstSlots([]);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [currentStudentIdForPath, livePath?.assignedTeacherId, studentEnrollments, studentTab]);
+
   const displayedMilestones: LearningMilestone[] = livePath
     ? mapApiMilestonesToView(livePath.milestones)
     : hasToken
@@ -487,42 +611,912 @@ export default function TeacherStudentsPage() {
       </nav>
       {studentTab === 'requests' && <LessonContinuityPanel />}
       {studentTab === 'path' && (
-        <details className="workspace-disclosure">
-          <summary>Theo dõi &amp; điều chỉnh lộ trình</summary>
-          <PathRevisionPanel
-            studentId={liveStudent.userId}
-            onChanged={() => void loadStudentWorkspace(liveStudent.userId)}
-          />
-        </details>
-      )}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h2 className="text-lg font-semibold text-ink">
-            {liveStudent.user?.fullName ?? 'Học viên'}
-          </h2>
-          <p className="text-sm text-ink-secondary mt-0.5"></p>
-        </div>
-        {assignedStudents.length > 1 && (
-          <select
-            aria-label="Chọn học viên"
-            value={selectedStudentId}
-            onChange={(e) => {
-              const nextId = e.target.value;
-              setSelectedStudentId(nextId);
-              void loadStudentWorkspace(nextId);
-            }}
-            className="h-9 px-3 rounded-[var(--radius-md)] bg-surface border border-hairline-strong text-xs font-semibold text-ink"
-          >
-            {assignedStudents.map((stu) => (
-              <option key={stu.userId} value={stu.userId}>
-                {stu.user?.fullName ?? stu.userId} (CEFR {stu.currentCefr})
-              </option>
-            ))}
-          </select>
-        )}
-      </div>
+        <section className="space-y-5" aria-label="Lập lộ trình cá nhân hóa">
+          <header className="ops-head">
+            <div>
+              <div className="ops-breadcrumb">
+                <button type="button" onClick={() => setSearchParams({ tab: 'overview' })}>
+                  Học viên của tôi
+                </button>
+                <span>/</span>
+                <span>{liveStudent.user?.fullName ?? 'Học viên'}</span>
+                <span>/</span>
+                <span>Lộ trình cá nhân hóa</span>
+              </div>
+              <div className="ops-head-title-row">
+                <h1>Lộ trình của {liveStudent.user?.fullName ?? 'Học viên'}</h1>
+                <Badge tone={livePath && livePath.milestones.length > 0 ? 'confirmed' : 'proposed'}>
+                  {livePath && livePath.milestones.length > 0
+                    ? `Mục tiêu CEFR ${livePath.targetCefr}`
+                    : 'Chưa có lộ trình'}
+                </Badge>
+              </div>
+              <p>
+                Xây dựng từ kết quả đánh giá đầu vào ({liveStudent.currentCefr ?? 'Chưa đo'}) và mục tiêu học 1-1.
+              </p>
+            </div>
+            <div className="ops-head-actions">
+              {assignedStudents.length > 1 && (
+                <select
+                  aria-label="Chọn học viên"
+                  value={selectedStudentId}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    setSelectedStudentId(nextId);
+                    void loadStudentWorkspace(nextId);
+                  }}
+                  className="h-9 px-3 rounded-[var(--radius-md)] bg-surface border border-hairline-strong text-xs font-semibold text-ink"
+                >
+                  {assignedStudents.map((stu) => (
+                    <option key={stu.userId} value={stu.userId}>
+                      {stu.user?.fullName ?? stu.userId} (CEFR {stu.currentCefr ?? '—'})
+                    </option>
+                  ))}
+                </select>
+              )}
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={aiPathBusy || generatingPath}
+                onClick={async () => {
+                  if (!getAccessToken()) return;
+                  if (!livePath || livePath.milestones.length === 0) {
+                    setGeneratingPath(true);
+                    const genRes = await apiJson<ApiLearningPathDto>('/api/v1/learning-paths/generate', {
+                      method: 'POST',
+                      body: JSON.stringify({ studentId: liveStudent.userId }),
+                    });
+                    setGeneratingPath(false);
+                    pushToast({
+                      tone: genRes.ok ? 'success' : 'danger',
+                      title: genRes.ok ? 'AI đã tạo lộ trình khởi đầu' : 'Chưa tạo được lộ trình',
+                      description: genRes.ok ? undefined : genRes.message,
+                    });
+                    if (genRes.ok) await loadStudentWorkspace(liveStudent.userId);
+                    return;
+                  }
+                  setAiPathBusy(true);
+                  const res = await apiJson('/api/v1/ai/path-proposal', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                      studentId: liveStudent.userId,
+                      focusGoal: liveStudent.goal?.goalType ?? pathGoalFocus,
+                    }),
+                  });
+                  setAiPathBusy(false);
+                  pushToast({
+                    tone: res.ok ? 'success' : 'danger',
+                    title: res.ok ? 'AI đã đề xuất thêm chặng bổ sung chờ duyệt' : 'Chưa tạo được đề xuất AI',
+                    description: res.ok ? undefined : res.message,
+                  });
+                  if (res.ok) await loadStudentWorkspace(liveStudent.userId);
+                }}
+              >
+                <Sparkles size={14} />
+                {aiPathBusy || generatingPath ? 'Đang đề xuất...' : 'AI đề xuất lộ trình'}
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={pathSavingPlan || !livePath || pathMilestonesDraft.length === 0}
+                onClick={async () => {
+                  if (!livePath || !getAccessToken()) return;
+                  setPathSavingPlan(true);
+                  const res = await apiJson<ApiLearningPathDto>(
+                    `/api/v1/learning-paths/${livePath._id}/plan`,
+                    {
+                      method: 'PUT',
+                      body: JSON.stringify({
+                        goalType: pathGoalFocus,
+                        targetCefr: pathTargetCefr,
+                        sessionsPerWeek: pathPacePerWeek,
+                        milestones: pathMilestonesDraft.map((ms) => ({
+                          id: ms.id,
+                          title: ms.title,
+                          description: ms.description,
+                          cefrTarget: ms.cefrTarget,
+                          skillFocus: ms.skillFocus,
+                          plannedSessions: plannedSessionsByMilestone[ms.id] ?? ms.plannedSessions,
+                          status: ms.status,
+                          source: ms.source,
+                          aiReason: ms.aiReason,
+                        })),
+                        notifyStudent: false,
+                      }),
+                    },
+                  );
+                  setPathSavingPlan(false);
+                  if (res.ok) {
+                    pushToast({
+                      tone: 'success',
+                      title: 'Đã lưu cấu trúc lộ trình cá nhân hóa',
+                    });
+                    await loadStudentWorkspace(liveStudent.userId);
+                  } else {
+                    pushToast({
+                      tone: 'danger',
+                      title: 'Chưa lưu được thay đổi lộ trình',
+                      description: res.message,
+                    });
+                  }
+                }}
+              >
+                {pathSavingPlan ? 'Đang lưu...' : 'Lưu nháp'}
+              </Button>
+              <Button
+                type="button"
+                disabled={pathSendingParent || !livePath || pathMilestonesDraft.length === 0}
+                onClick={async () => {
+                  if (!livePath || !getAccessToken()) return;
+                  setPathSendingParent(true);
+                  const chosenSlots = suggestedFirstSlots
+                    .filter((s) => s.selected)
+                    .map(({ startAt, endAt, label }) => ({ startAt, endAt, label }));
+                  const planRes = await apiJson<ApiLearningPathDto>(
+                    `/api/v1/learning-paths/${livePath._id}/plan`,
+                    {
+                      method: 'PUT',
+                      body: JSON.stringify({
+                        goalType: pathGoalFocus,
+                        targetCefr: pathTargetCefr,
+                        sessionsPerWeek: pathPacePerWeek,
+                        milestones: pathMilestonesDraft.map((ms) => ({
+                          id: ms.id,
+                          title: ms.title,
+                          description: ms.description,
+                          cefrTarget: ms.cefrTarget,
+                          skillFocus: ms.skillFocus,
+                          plannedSessions: plannedSessionsByMilestone[ms.id] ?? ms.plannedSessions,
+                          status: ms.status,
+                          source: ms.source,
+                          aiReason: ms.aiReason,
+                        })),
+                        suggestedSlots: chosenSlots,
+                        notifyStudent: true,
+                      }),
+                    },
+                  );
+                  if (!planRes.ok) {
+                    setPathSendingParent(false);
+                    pushToast({
+                      tone: 'danger',
+                      title: 'Xác nhận lộ trình thất bại',
+                      description: planRes.message,
+                    });
+                    return;
+                  }
+                  const sendRes = await apiJson<{ sent: boolean; reason?: string }>(
+                    `/api/v1/reports/students/${liveStudent.userId}/digest/send`,
+                    { method: 'POST', body: JSON.stringify({ days: 90 }) },
+                  );
+                  setPathSendingParent(false);
+                  if (sendRes.ok && sendRes.data.sent) {
+                    pushToast({
+                      tone: 'success',
+                      title: 'Đã xác nhận lộ trình & gửi báo cáo cho phụ huynh',
+                      description:
+                        chosenSlots.length > 0
+                          ? `Kèm gợi ý ${chosenSlots.length} khung giờ buổi đầu tiên.`
+                          : undefined,
+                    });
+                  } else {
+                    pushToast({
+                      tone: 'neutral',
+                      title: 'Đã xác nhận lộ trình và gửi thông báo cho học viên',
+                      description:
+                        sendRes.ok && sendRes.data.reason
+                          ? `Chưa gửi email phụ huynh: ${sendRes.data.reason}`
+                          : 'Học viên chưa có email phụ huynh nên chỉ gửi thông báo trong ứng dụng.',
+                    });
+                  }
+                  await loadStudentWorkspace(liveStudent.userId);
+                }}
+              >
+                <MailCheck size={14} />
+                {pathSendingParent ? 'Đang gửi...' : 'Xác nhận và gửi phụ huynh'}
+              </Button>
+            </div>
+          </header>
 
-      <div className="teacher-workbench">
+          {(() => {
+            const visibleMilestones = pathMilestonesDraft;
+            const activeMilestones = visibleMilestones.filter((m) => m.status !== 'rejected');
+            const totalPlanned = activeMilestones.reduce(
+              (acc, ms) => acc + (plannedSessionsByMilestone[ms.id] ?? ms.plannedSessions),
+              0,
+            );
+            const totalWeeks = Math.max(1, Math.ceil(totalPlanned / pathPacePerWeek));
+            const remainingPackage = studentEnrollments.reduce((acc, e) => acc + (e.remainingSessions ?? 0), 0);
+            const scoreEntries: { key: SkillKey; label: string; score: number }[] = [
+              { key: 'listening', label: 'Nghe', score: Math.round(liveStudent.skillScores?.listening ?? 0) },
+              { key: 'speaking', label: 'Nói', score: Math.round(liveStudent.skillScores?.speaking ?? 0) },
+              { key: 'reading', label: 'Đọc', score: Math.round(liveStudent.skillScores?.reading ?? 0) },
+              { key: 'writing', label: 'Viết', score: Math.round(liveStudent.skillScores?.writing ?? 0) },
+            ];
+            const goalChoices: { id: 'communication' | 'kids' | 'ielts' | 'business'; label: string }[] = [
+              { id: 'communication', label: 'Nói tự tin & Giao tiếp' },
+              { id: 'kids', label: 'Theo kịp chương trình' },
+              { id: 'ielts', label: 'Chuẩn bị thi chứng chỉ' },
+              { id: 'business', label: 'Tiếng Anh công việc' },
+            ];
+            const paceChoices: { val: 1 | 2 | 3; label: string }[] = [
+              { val: 1, label: 'Chậm · 1 buổi/tuần' },
+              { val: 2, label: 'Chuẩn · 2 buổi/tuần' },
+              { val: 3, label: 'Nhanh · 3 buổi/tuần' },
+            ];
+            const cefrLevels = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
+
+            const moveMilestone = (fromIdx: number, toIdx: number) => {
+              if (toIdx < 0 || toIdx >= pathMilestonesDraft.length || fromIdx === toIdx) return;
+              setPathMilestonesDraft((prev) => {
+                const copy = [...prev];
+                const [moved] = copy.splice(fromIdx, 1);
+                copy.splice(toIdx, 0, moved);
+                return copy;
+              });
+            };
+
+            const toggleMilestoneActive = (msId: string) => {
+              setPathMilestonesDraft((prev) =>
+                prev.map((m) => {
+                  if (m.id !== msId || m.status === 'completed') return m;
+                  return {
+                    ...m,
+                    status: m.status === 'rejected' ? 'pending' : 'rejected',
+                  };
+                }),
+              );
+            };
+
+            const handleAddCustomMilestone = (e: FormEvent) => {
+              e.preventDefault();
+              if (!newMsTitle.trim()) return;
+              const customId = `teacher-ms-${Date.now()}`;
+              setPathMilestonesDraft((prev) => [
+                ...prev,
+                {
+                  id: customId,
+                  title: newMsTitle.trim(),
+                  description: newMsDesc.trim() || `Chặng bổ sung kỹ năng ${SKILL_LABELS[newMsSkill]?.vi ?? newMsSkill}`,
+                  cefrTarget: newMsCefr,
+                  skillFocus: newMsSkill,
+                  plannedSessions: Math.max(1, Math.min(20, newMsSessions)),
+                  completedSessions: 0,
+                  status: 'pending',
+                  source: 'teacher',
+                },
+              ]);
+              setNewMsTitle('');
+              setNewMsDesc('');
+              setNewMsSessions(2);
+              setShowAddMilestoneForm(false);
+              pushToast({ tone: 'neutral', title: 'Đã thêm chặng vào bản nháp. Nhớ bấm Lưu nháp hoặc Xác nhận để ghi nhận.' });
+            };
+
+            return (
+              <div className="ops-split">
+                {/* Left Rail: Student Info, Placement Scores, AI Rationale */}
+                <aside className="ops-surface">
+                  <div className="ops-section">
+                    <div className="ops-identity">
+                      <div className="ops-avatar">
+                        {(liveStudent.user?.fullName ?? 'HV').slice(0, 2).toUpperCase()}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold text-ink truncate">
+                          {liveStudent.user?.fullName ?? 'Học viên'}
+                        </div>
+                        <div className="text-xs text-ink-secondary truncate">
+                          {liveStudent.user?.email ?? 'Chưa cập nhật email'}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="ops-kv-list">
+                      <div className="ops-kv-row">
+                        <span className="ops-kv-lbl">Trình độ hiện tại</span>
+                        <span className="ops-kv-val">CEFR {liveStudent.currentCefr ?? 'Chưa đo'}</span>
+                      </div>
+                      <div className="ops-kv-row">
+                        <span className="ops-kv-lbl">Mục tiêu đầu ra</span>
+                        <span className="ops-kv-val">
+                          {liveStudent.goal?.targetCefr ?? livePath?.targetCefr ?? 'Chưa đặt'}
+                          {liveStudent.goal?.targetScore ? ` (${liveStudent.goal.targetScore})` : ''}
+                        </span>
+                      </div>
+                      <div className="ops-kv-row">
+                        <span className="ops-kv-lbl">Số buổi còn lại</span>
+                        <span className="ops-kv-val">{remainingPackage || liveStudent.remainingSessions || 0} buổi</span>
+                      </div>
+                      <div className="ops-kv-row">
+                        <span className="ops-kv-lbl">Email phụ huynh</span>
+                        <span className="ops-kv-val">
+                          {pathDigest?.hasGuardianEmail ? 'Đã liên kết' : 'Chưa cập nhật'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="ops-section">
+                    <div className="ops-section-head">
+                      <h2 className="ops-section-title">Kết quả năng lực đầu vào</h2>
+                      <span className="ops-section-sub">Thang 100</span>
+                    </div>
+                    <div className="ops-skill-list">
+                      {scoreEntries.map((item) => (
+                        <div key={item.key} className="ops-skill-row">
+                          <div className="ops-skill-meta">
+                            <span className="ops-skill-name">{item.label}</span>
+                            <span className="ops-skill-score">{item.score}%</span>
+                          </div>
+                          <div className="ops-bar-track">
+                            <div className="ops-bar-fill" style={{ width: `${Math.min(100, Math.max(4, item.score))}%` }} />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="mt-4 pt-3 border-t border-hairline">
+                      <div className="text-xs font-medium text-ink-secondary mb-2">Mức khởi điểm tham chiếu</div>
+                      <div className="ops-pill-group">
+                        {cefrLevels.map((lvl) => (
+                          <button
+                            key={lvl}
+                            type="button"
+                            onClick={() => setPathStartCefr(lvl)}
+                            className={`ops-pill-btn ${pathStartCefr === lvl ? 'ops-pill-btn--active' : ''}`}
+                          >
+                            {lvl}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="ops-section">
+                    <div className="ops-section-head">
+                      <h2 className="ops-section-title">Phân tích &amp; ghi nhận AI</h2>
+                      <button
+                        type="button"
+                        disabled={aiWeaknessBusy}
+                        onClick={async () => {
+                          if (!getAccessToken()) return;
+                          setAiWeaknessBusy(true);
+                          const res = await apiJson<{
+                            summary: string;
+                            result?: { focusAreas?: string[] };
+                          }>('/api/v1/ai/weakness-analysis', {
+                            method: 'POST',
+                            body: JSON.stringify({ studentId: liveStudent.userId }),
+                          });
+                          setAiWeaknessBusy(false);
+                          if (!res.ok) {
+                            pushToast({
+                              tone: 'danger',
+                              title: 'Chưa chạy được phân tích điểm yếu AI',
+                              description: res.message,
+                            });
+                            return;
+                          }
+                          setAiWeaknessReport({
+                            summary: res.data.summary,
+                            focusAreas: Array.isArray(res.data.result?.focusAreas) ? res.data.result.focusAreas : [],
+                          });
+                        }}
+                        className="text-xs font-medium text-accent-text hover:underline cursor-pointer bg-transparent border-0 p-0"
+                      >
+                        {aiWeaknessBusy ? 'Đang phân tích...' : 'Phân tích lại'}
+                      </button>
+                    </div>
+                    {livePath?.evaluationNotes && (
+                      <div className="ops-notice mb-3">{livePath.evaluationNotes}</div>
+                    )}
+                    {livePath?.monitoring?.warnings && livePath.monitoring.warnings.length > 0 && (
+                      <ul className="space-y-1.5 text-xs text-ink-secondary pl-4 list-disc mb-3">
+                        {livePath.monitoring.warnings.slice(0, 3).map((warn, idx) => (
+                          <li key={idx}>{warn}</li>
+                        ))}
+                      </ul>
+                    )}
+                    {aiWeaknessReport ? (
+                      <div className="text-xs text-ink-secondary space-y-1.5">
+                        <p className="text-ink font-medium">{aiWeaknessReport.summary}</p>
+                        {aiWeaknessReport.focusAreas.length > 0 && (
+                          <p>Trọng tâm: {aiWeaknessReport.focusAreas.join(' · ')}</p>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-ink-secondary">
+                        Giáo viên kiểm tra gợi ý AI từ điểm đầu vào và tự quyết định số buổi từng chặng trước khi xác nhận.
+                      </p>
+                    )}
+                  </div>
+                </aside>
+
+                {/* Right Main Workspace: Goal/Pace + Editable Milestones */}
+                <main className="ops-surface">
+                  <div className="ops-section">
+                    <div className="ops-section-head">
+                      <h2 className="ops-section-title">Mục tiêu và tốc độ học</h2>
+                      <span className="ops-section-sub">Ước lượng thời lượng lộ trình</span>
+                    </div>
+                    <div className="space-y-4">
+                      <div>
+                        <div className="text-xs font-medium text-ink-secondary mb-2">Mục tiêu học tập</div>
+                        <div className="ops-pill-group">
+                          {goalChoices.map((g) => (
+                            <button
+                              key={g.id}
+                              type="button"
+                              onClick={() => setPathGoalFocus(g.id)}
+                              className={`ops-pill-btn ${pathGoalFocus === g.id ? 'ops-pill-btn--active' : ''}`}
+                            >
+                              {g.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-xs font-medium text-ink-secondary mb-2">Tốc độ học</div>
+                        <div className="ops-pill-group">
+                          {paceChoices.map((p) => (
+                            <button
+                              key={p.val}
+                              type="button"
+                              onClick={() => setPathPacePerWeek(p.val)}
+                              className={`ops-pill-btn ${pathPacePerWeek === p.val ? 'ops-pill-btn--active' : ''}`}
+                            >
+                              {p.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="ops-section">
+                    <div className="ops-section-head">
+                      <div>
+                        <h2 className="ops-section-title">
+                          Lộ trình đề xuất ({activeMilestones.length} chặng đang bật)
+                        </h2>
+                        <div className="ops-section-sub mt-0.5">
+                          Tổng {totalPlanned} buổi · khoảng {totalWeeks} tuần (gói hiện có {remainingPackage} buổi khả dụng) · Kéo thả để đổi thứ tự
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {livePath && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => setShowAddMilestoneForm((v) => !v)}
+                          >
+                            <Plus size={14} />
+                            {showAddMilestoneForm ? 'Đóng thêm bài' : 'Thêm bài'}
+                          </Button>
+                        )}
+                        {!livePath || visibleMilestones.length === 0 ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={generatingPath}
+                            onClick={async () => {
+                              if (!getAccessToken()) return;
+                              setGeneratingPath(true);
+                              const res = await apiJson<ApiLearningPathDto>('/api/v1/learning-paths/generate', {
+                                method: 'POST',
+                                body: JSON.stringify({ studentId: liveStudent.userId }),
+                              });
+                              setGeneratingPath(false);
+                              if (res.ok) {
+                                setLivePath(res.data);
+                                pushToast({ tone: 'success', title: 'Đã khởi tạo lộ trình cá nhân hóa' });
+                              } else {
+                                pushToast({ tone: 'danger', title: 'Không thể tạo lộ trình', description: res.message });
+                              }
+                            }}
+                          >
+                            <Plus size={14} />
+                            Khởi tạo lộ trình
+                          </Button>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    {showAddMilestoneForm && (
+                      <form
+                        onSubmit={handleAddCustomMilestone}
+                        className="p-3.5 mb-4 rounded-[var(--radius-md)] border border-hairline bg-surface-elevated space-y-3"
+                      >
+                        <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+                          <div className="md:col-span-2">
+                            <label className="block text-xs font-medium text-ink-secondary mb-1">
+                              Tên bài / Chặng học
+                            </label>
+                            <input
+                              required
+                              minLength={2}
+                              value={newMsTitle}
+                              onChange={(e) => setNewMsTitle(e.target.value)}
+                              placeholder="Ví dụ: Luyện phản xạ giao tiếp chủ đề Gia đình"
+                              className="w-full h-9 px-3 rounded-[var(--radius-md)] border border-hairline-strong bg-surface text-sm text-ink"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-medium text-ink-secondary mb-1">Kỹ năng</label>
+                            <select
+                              value={newMsSkill}
+                              onChange={(e) => setNewMsSkill(e.target.value as SkillKey)}
+                              className="w-full h-9 px-2.5 rounded-[var(--radius-md)] border border-hairline-strong bg-surface text-sm text-ink"
+                            >
+                              {(Object.keys(SKILL_LABELS) as SkillKey[]).map((k) => (
+                                <option key={k} value={k}>
+                                  {SKILL_LABELS[k].vi}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div>
+                            <label className="block text-xs font-medium text-ink-secondary mb-1">
+                              CEFR &amp; Số buổi
+                            </label>
+                            <div className="flex gap-2">
+                              <select
+                                value={newMsCefr}
+                                onChange={(e) => setNewMsCefr(e.target.value as typeof newMsCefr)}
+                                className="h-9 px-2 rounded-[var(--radius-md)] border border-hairline-strong bg-surface text-sm text-ink"
+                              >
+                                {cefrLevels.map((c) => (
+                                  <option key={c} value={c}>
+                                    {c}
+                                  </option>
+                                ))}
+                              </select>
+                              <input
+                                type="number"
+                                min={1}
+                                max={20}
+                                value={newMsSessions}
+                                onChange={(e) => setNewMsSessions(Number(e.target.value) || 1)}
+                                className="w-full h-9 px-2 rounded-[var(--radius-md)] border border-hairline-strong bg-surface text-sm text-ink"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                        <div>
+                          <label className="block text-xs font-medium text-ink-secondary mb-1">Mô tả ngắn</label>
+                          <input
+                            value={newMsDesc}
+                            onChange={(e) => setNewMsDesc(e.target.value)}
+                            placeholder="Mục tiêu cụ thể của chặng này..."
+                            className="w-full h-9 px-3 rounded-[var(--radius-md)] border border-hairline-strong bg-surface text-sm text-ink"
+                          />
+                        </div>
+                        <div className="flex justify-end gap-2">
+                          <Button type="button" variant="secondary" size="sm" onClick={() => setShowAddMilestoneForm(false)}>
+                            Hủy
+                          </Button>
+                          <Button type="submit" size="sm">
+                            Thêm vào lộ trình
+                          </Button>
+                        </div>
+                      </form>
+                    )}
+
+                    {visibleMilestones.length === 0 ? (
+                      <div className="text-sm text-ink-secondary py-6">
+                        Học viên này chưa có lộ trình chi tiết. Nhấn &ldquo;AI đề xuất lộ trình&rdquo; hoặc &ldquo;Khởi tạo lộ trình&rdquo; để tạo các chặng học theo năng lực đầu vào.
+                      </div>
+                    ) : (
+                      <div className="ops-row-list">
+                        {visibleMilestones.map((ms, idx) => {
+                          const plannedVal = plannedSessionsByMilestone[ms.id] ?? ms.plannedSessions;
+                          const isProposed = ms.status === 'proposed';
+                          const isExcluded = ms.status === 'rejected';
+                          const isCompleted = ms.status === 'completed';
+                          const originalSessions = livePath?.milestones.find((m) => m.id === ms.id)?.plannedSessions;
+                          const sessionDelta =
+                            typeof originalSessions === 'number' ? plannedVal - originalSessions : 0;
+
+                          const statusLabel = isCompleted
+                            ? 'Đã hoàn thành'
+                            : ms.status === 'in_progress'
+                              ? 'Đang học'
+                              : isProposed
+                                ? 'Chờ duyệt'
+                                : isExcluded
+                                  ? 'Tạm tắt'
+                                  : 'Đang bật';
+                          const statusTone = isCompleted
+                            ? 'completed'
+                            : ms.status === 'in_progress'
+                              ? 'confirmed'
+                              : isProposed
+                                ? 'proposed'
+                                : 'neutral';
+
+                          return (
+                            <div
+                              key={ms.id}
+                              draggable
+                              onDragStart={() => setDragMilestoneId(ms.id)}
+                              onDragOver={(e) => e.preventDefault()}
+                              onDrop={() => {
+                                if (!dragMilestoneId || dragMilestoneId === ms.id) return;
+                                const fromIdx = pathMilestonesDraft.findIndex((m) => m.id === dragMilestoneId);
+                                if (fromIdx >= 0) moveMilestone(fromIdx, idx);
+                                setDragMilestoneId(null);
+                              }}
+                              onDragEnd={() => setDragMilestoneId(null)}
+                              className={`ops-row ${isExcluded ? 'opacity-60' : ''}`}
+                            >
+                              <div className="flex flex-wrap items-start justify-between gap-3">
+                                <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                                  <span
+                                    className="pt-0.5 text-ink-muted cursor-grab select-none"
+                                    title="Kéo thả để đổi thứ tự chặng"
+                                    aria-hidden="true"
+                                  >
+                                    <GripVertical size={15} />
+                                  </span>
+                                  <div className="min-w-0 flex-1 space-y-1">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <span className="font-mono text-xs text-ink-muted">#{idx + 1}</span>
+                                      <span className="text-sm font-semibold text-ink">{ms.title}</span>
+                                      <Badge tone={statusTone}>{statusLabel}</Badge>
+                                      {sessionDelta !== 0 && (
+                                        <span className="text-[11px] font-medium text-accent-text">
+                                          {sessionDelta > 0 ? `+${sessionDelta} buổi` : `Bớt ${Math.abs(sessionDelta)} buổi`}
+                                        </span>
+                                      )}
+                                      <span className="text-xs text-ink-muted">
+                                        CEFR {ms.cefrTarget} · {SKILL_LABELS[ms.skillFocus]?.vi ?? ms.skillFocus}
+                                      </span>
+                                    </div>
+                                    <p className="text-xs text-ink-secondary">{ms.description}</p>
+                                    {ms.aiReason && (
+                                      <p className="text-xs text-accent-text">Gợi ý AI: {ms.aiReason}</p>
+                                    )}
+                                    <p className="text-xs text-ink-muted">
+                                      Tiến độ: {ms.completedSessions}/{plannedVal} buổi đã hoàn thành
+                                    </p>
+                                  </div>
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                  <button
+                                    type="button"
+                                    disabled={idx === 0}
+                                    onClick={() => moveMilestone(idx, idx - 1)}
+                                    aria-label={`Đưa chặng ${ms.title} lên`}
+                                    className="h-7 w-7 inline-flex items-center justify-center rounded-[6px] border border-hairline bg-surface-elevated text-ink-secondary hover:text-ink disabled:opacity-40 cursor-pointer"
+                                  >
+                                    <ArrowUp size={13} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={idx === visibleMilestones.length - 1}
+                                    onClick={() => moveMilestone(idx, idx + 1)}
+                                    aria-label={`Đưa chặng ${ms.title} xuống`}
+                                    className="h-7 w-7 inline-flex items-center justify-center rounded-[6px] border border-hairline bg-surface-elevated text-ink-secondary hover:text-ink disabled:opacity-40 cursor-pointer"
+                                  >
+                                    <ArrowDown size={13} />
+                                  </button>
+
+                                  <div className="ops-qty" aria-label={`Số buổi chặng ${ms.title}`}>
+                                    <button
+                                      type="button"
+                                      aria-label={`Giảm số buổi ${ms.title}`}
+                                      onClick={() =>
+                                        setPlannedSessionsByMilestone((prev) => ({
+                                          ...prev,
+                                          [ms.id]: Math.max(Math.max(1, ms.completedSessions), plannedVal - 1),
+                                        }))
+                                      }
+                                    >
+                                      -
+                                    </button>
+                                    <span>{plannedVal} buổi</span>
+                                    <button
+                                      type="button"
+                                      aria-label={`Tăng số buổi ${ms.title}`}
+                                      onClick={() =>
+                                        setPlannedSessionsByMilestone((prev) => ({
+                                          ...prev,
+                                          [ms.id]: Math.min(40, plannedVal + 1),
+                                        }))
+                                      }
+                                    >
+                                      +
+                                    </button>
+                                  </div>
+
+                                  {!isCompleted && !isProposed && (
+                                    <button
+                                      type="button"
+                                      role="switch"
+                                      aria-checked={!isExcluded}
+                                      aria-label={isExcluded ? `Bật lại chặng ${ms.title}` : `Tắt tạm thời chặng ${ms.title}`}
+                                      onClick={() => toggleMilestoneActive(ms.id)}
+                                      className={`ops-pill-btn ${!isExcluded ? 'ops-pill-btn--active' : ''}`}
+                                    >
+                                      {isExcluded ? 'Đang tắt' : 'Bật'}
+                                    </button>
+                                  )}
+
+                                  {isProposed && (
+                                    <>
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        onClick={() => void handleDecision(ms.id, 'accepted')}
+                                      >
+                                        <Check size={13} />
+                                        Duyệt
+                                      </Button>
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="secondary"
+                                        onClick={() => void handleDecision(ms.id, 'rejected')}
+                                      >
+                                        <X size={13} />
+                                      </Button>
+                                    </>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+
+                        {/* Fixed Capstone Row */}
+                        <div className="ops-row">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 text-xs text-ink-secondary">
+                              <Award size={15} className="text-accent-text" />
+                              <span className="font-semibold text-ink">Đánh giá &amp; Test cuối khóa 1-1</span>
+                              <span>· Cố định ở cuối khóa (1 buổi)</span>
+                            </div>
+                            <Link
+                              to="/teacher/final-review"
+                              className="text-xs font-medium text-accent-text hover:underline"
+                            >
+                              Mở bảng chấm cuối khóa →
+                            </Link>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="ops-section space-y-4">
+                    <div className="ops-section-head">
+                      <div>
+                        <h2 className="ops-section-title">
+                          <CalendarClock size={15} />
+                          Gợi ý 3 khung giờ cho buổi học đầu tiên
+                        </h2>
+                        <div className="ops-section-sub">
+                          Lấy trực tiếp từ lịch trống thực tế (1-1 theo từng slot) để gửi kèm khi xác nhận lộ trình
+                        </div>
+                      </div>
+                      {suggestedFirstSlots.length > 0 && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          onClick={async () => {
+                            const text = suggestedFirstSlots
+                              .filter((s) => s.selected)
+                              .map((s) => s.label)
+                              .join('\n');
+                            if (!text) return;
+                            await navigator.clipboard?.writeText(text).catch(() => undefined);
+                            pushToast({ tone: 'success', title: 'Đã sao chép 3 khung giờ gợi ý' });
+                          }}
+                        >
+                          <Copy size={13} />
+                          Sao chép lịch
+                        </Button>
+                      )}
+                    </div>
+
+                    {loadingFirstSlots ? (
+                      <div className="text-xs text-ink-secondary">Đang tìm khung giờ trống tiếp theo...</div>
+                    ) : suggestedFirstSlots.length === 0 ? (
+                      <div className="text-xs text-ink-secondary">
+                        Chưa tìm thấy khung giờ rảnh trong 14 ngày tới. Giáo viên có thể mở thêm slot tại{' '}
+                        <Link to="/teacher/availability" className="text-accent-text hover:underline">
+                          Hồ sơ &amp; lịch rảnh
+                        </Link>
+                        .
+                      </div>
+                    ) : (
+                      <div className="ops-pill-group">
+                        {suggestedFirstSlots.map((slot) => (
+                          <button
+                            key={slot.startAt}
+                            type="button"
+                            onClick={() =>
+                              setSuggestedFirstSlots((prev) =>
+                                prev.map((item) =>
+                                  item.startAt === slot.startAt
+                                    ? { ...item, selected: !item.selected }
+                                    : item,
+                                ),
+                              )
+                            }
+                            className={`ops-pill-btn ${slot.selected ? 'ops-pill-btn--active' : ''}`}
+                          >
+                            {slot.selected ? '✓ ' : ''}
+                            {slot.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-3 border-t border-hairline text-xs text-ink-secondary">
+                      <div>
+                        <div className="font-semibold text-ink mb-0.5">Đồng bộ cho học viên</div>
+                        Lộ trình và các khung giờ gợi ý gửi thẳng qua thông báo trên cổng học viên.
+                      </div>
+                      <div>
+                        <div className="font-semibold text-ink mb-0.5">Gửi báo cáo phụ huynh</div>
+                        Email tổng hợp mục tiêu, năng lực và lộ trình mới được gửi kèm cho phụ huynh.
+                      </div>
+                      <div>
+                        <div className="font-semibold text-ink mb-0.5">Liên thông lịch &amp; gói học</div>
+                        Các slot đã được khóa riêng cho buổi đầu tiên chỉ dành cho học viên khi xác nhận đặt.
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="ops-section">
+                    <details className="workspace-disclosure">
+                      <summary>Theo dõi &amp; điều chỉnh chặng nâng cao</summary>
+                      <PathRevisionPanel
+                        studentId={liveStudent.userId}
+                        onChanged={() => void loadStudentWorkspace(liveStudent.userId)}
+                      />
+                    </details>
+                  </div>
+                </main>
+              </div>
+            );
+          })()}
+        </section>
+      )}
+      {studentTab !== 'path' && (
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 className="text-lg font-semibold text-ink">
+              {liveStudent.user?.fullName ?? 'Học viên'}
+            </h2>
+            <p className="text-sm text-ink-secondary mt-0.5"></p>
+          </div>
+          {assignedStudents.length > 1 && (
+            <select
+              aria-label="Chọn học viên"
+              value={selectedStudentId}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                setSelectedStudentId(nextId);
+                void loadStudentWorkspace(nextId);
+              }}
+              className="h-9 px-3 rounded-[var(--radius-md)] bg-surface border border-hairline-strong text-xs font-semibold text-ink"
+            >
+              {assignedStudents.map((stu) => (
+                <option key={stu.userId} value={stu.userId}>
+                  {stu.user?.fullName ?? stu.userId} (CEFR {stu.currentCefr})
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+      )}
+
+      <div className="teacher-workbench" hidden={studentTab === 'path'}>
         <Panel className="space-y-4 workspace-panel" hidden={studentTab !== 'overview'}>
           <div className="flex items-start justify-between gap-2">
             <div>
@@ -590,7 +1584,7 @@ export default function TeacherStudentsPage() {
 
         <Panel
           className="space-y-4 workspace-panel teacher-detail-panel"
-          hidden={studentTab === 'overview' || studentTab === 'requests'}
+          hidden={studentTab === 'overview' || studentTab === 'requests' || studentTab === 'path'}
         >
           <div hidden={studentTab !== 'path'}>
             <h2 className="text-base font-bold text-ink">

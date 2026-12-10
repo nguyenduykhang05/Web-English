@@ -775,7 +775,6 @@ export default function BillingPage() {
     <div className="workspace-stack dashboard-editorial billing-page">
       <WorkspaceHeading
         title="Gói học & Học phí"
-        description="Đăng ký gói 1-1, tự xếp lịch sẵn và theo dõi hóa đơn."
         action={
           hasToken ? (
             !studentProfile?.currentCefr ? (
@@ -816,9 +815,6 @@ export default function BillingPage() {
                   ? `${upcomingScheduledCount} buổi`
                   : `${balance} buổi`}
               </strong>
-              <p className="billing-rail-hint">
-                Tự xếp lịch sẵn sau khi kích hoạt · Đổi giờ linh hoạt.
-              </p>
               <div className="billing-rail-links">
                 <Link to="/student/booking" className="billing-rail-link">
                   Xem &amp; đổi lịch →
@@ -1072,10 +1068,6 @@ export default function BillingPage() {
                                   </span>
                                 </li>
                                 <li>
-                                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                                  <span>Tự xếp lịch sẵn · Đổi giờ linh hoạt</span>
-                                </li>
-                                <li>
                                   <Clock className="h-4 w-4" aria-hidden="true" />
                                   <span>Hạn dùng {pkg.validityDays} ngày</span>
                                 </li>
@@ -1127,7 +1119,7 @@ export default function BillingPage() {
                     <th>Gói học</th>
                     <th>Số tiền</th>
                     <th>Trạng thái</th>
-                    <th>Thao tác</th>
+                    <th>Ngày / Thao tác</th>
                   </tr>
                 </thead>
                 <tbody>

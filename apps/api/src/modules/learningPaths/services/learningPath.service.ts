@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type {
   CefrLevel,
   CreatePathTemplateInput,
@@ -5,18 +6,25 @@ import type {
   GoalType,
   MilestoneDecisionInput,
   SkillScores,
+  UpdateLearningPathPlanInput,
   UpdateMilestoneProgressInput,
   UserRole,
 } from '@webenglish/shared';
 import { AppError } from '../../../middleware/errorHandler.js';
 import { Enrollment } from '../../enrollments/models/enrollment.model.js';
 import { getStudentBalance } from '../../ledger/services/ledger.service.js';
+import { notifyUser } from '../../notifications/services/notification.service.js';
 import { Session } from '../../sessions/models/session.model.js';
 import { AuditLog } from '../../settings/models/auditLog.model.js';
 import { StudentProfile } from '../../students/models/studentProfile.model.js';
 import { buildPersonalizedMilestones, nextCefr, resolveGoalTarget, GOAL_SKILLS, hasExplicitGoalTarget } from './personalization.helper.js';
 import { getLearningPolicies } from '../../settings/services/policy.service.js';
-import { LearningPath, type ILearningPath } from '../models/learningPath.model.js';
+import {
+  LearningPath,
+  type ILearningMilestone,
+  type ILearningPath,
+  type MilestoneStatus,
+} from '../models/learningPath.model.js';
 import { PathTemplate } from '../models/pathTemplate.model.js';
 import { PlacementSubmission } from '../models/placementSubmission.model.js';
 import { buildMonitoring, estimateRemaining, loadLearningContext, measuredSkills, stageReadiness } from './learningEvidence.service.js';
@@ -297,6 +305,126 @@ export async function updateMilestoneProgress(
       after: { milestoneId, ...input, readiness } }).save({ session });
     return path;
   });
+}
+
+export async function updatePersonalizedPathPlan(
+  pathId: string,
+  input: UpdateLearningPathPlanInput,
+  actor: { id: string; role: UserRole; ip?: string },
+) {
+  if (actor.role === 'student') {
+    throw new AppError(403, 'FORBIDDEN', 'Học viên không thể trực tiếp chỉnh sửa cấu trúc lộ trình');
+  }
+
+  const updatedPath = await withTransaction(async (session) => {
+    const path = await LearningPath.findById(pathId).session(session);
+    if (!path) throw new AppError(404, 'NOT_FOUND', 'Learning path not found');
+
+    await assertCanAccessStudentPath(String(path.studentId), actor);
+    await StudentProfile.updateOne(
+      { userId: path.studentId },
+      { $inc: { learningLockSeq: 1 } },
+      { session: session ?? undefined },
+    );
+
+    const existingMap = new Map(path.milestones.map((m) => [m.id, m]));
+    const nextMilestones: ILearningMilestone[] = input.milestones.map((item) => {
+      const existing = item.id ? existingMap.get(item.id) : undefined;
+      const completed = existing?.completedSessions ?? 0;
+      if (item.plannedSessions < completed) {
+        throw new AppError(
+          400,
+          'INVALID_PLANNED_SESSIONS',
+          `Số buổi dự kiến của chặng "${item.title}" (${item.plannedSessions}) không thể nhỏ hơn số buổi đã học (${completed}).`,
+        );
+      }
+
+      const resolvedStatus: MilestoneStatus =
+        existing?.status === 'completed'
+          ? 'completed'
+          : item.status === 'rejected'
+            ? 'rejected'
+            : existing?.status === 'in_progress'
+              ? 'in_progress'
+              : item.status ?? 'pending';
+
+      return {
+        id: existing?.id ?? item.id ?? `ms-${randomUUID().slice(0, 8)}`,
+        title: item.title,
+        description: item.description,
+        cefrTarget: item.cefrTarget,
+        skillFocus: item.skillFocus,
+        plannedSessions: item.plannedSessions,
+        completedSessions: completed,
+        legacyCompletedSessions: existing?.legacyCompletedSessions,
+        status: resolvedStatus,
+        source: existing?.source ?? item.source ?? 'teacher',
+        adjustmentType: existing?.adjustmentType,
+        aiReason: existing?.aiReason ?? item.aiReason,
+        decidedBy: (existing?.decidedBy ?? actor.id) as unknown as typeof path.milestones[number]['decidedBy'],
+        decidedAt: existing?.decidedAt ?? new Date(),
+      };
+    });
+
+    if (input.goalType) path.goalType = input.goalType;
+    if (input.targetCefr) path.targetCefr = input.targetCefr;
+    if (input.sessionsPerWeek) path.sessionsPerWeek = input.sessionsPerWeek;
+    if (input.evaluationNotes !== undefined) path.evaluationNotes = input.evaluationNotes;
+
+    path.milestones = nextMilestones;
+    const remainingCredits = await getStudentBalance(String(path.studentId));
+    path.paceStatus = computePaceStatus(
+      {
+        milestones: nextMilestones,
+        sessionsPerWeek: path.sessionsPerWeek,
+        targetDeadline: path.targetDeadline,
+      },
+      path.targetDeadline,
+      remainingCredits,
+    );
+    path.revision = (path.revision ?? 0) + 1;
+    await path.save({ session });
+
+    await new AuditLog({
+      actorId: actor.id,
+      action: 'learning_path.plan_updated',
+      entity: 'LearningPath',
+      entityId: String(path._id),
+      after: {
+        goalType: path.goalType,
+        targetCefr: path.targetCefr,
+        sessionsPerWeek: path.sessionsPerWeek,
+        milestoneCount: nextMilestones.length,
+        activeCount: nextMilestones.filter((m) => m.status !== 'rejected').length,
+        suggestedSlotsCount: input.suggestedSlots?.length ?? 0,
+      },
+      ip: actor.ip,
+    }).save({ session });
+
+    return path;
+  });
+
+  if (input.notifyStudent) {
+    const slotsLine =
+      input.suggestedSlots && input.suggestedSlots.length > 0
+        ? ` Gợi ý ${input.suggestedSlots.length} khung giờ cho buổi đầu tiên: ${input.suggestedSlots.map((s) => s.label).join(' · ')}.`
+        : '';
+    const profile = await StudentProfile.findOne({ userId: updatedPath.studentId })
+      .select('guardian')
+      .lean();
+    await notifyUser({
+      userId: String(updatedPath.studentId),
+      type: 'system',
+      title: 'Giáo viên đã cập nhật lộ trình học tập 1-1',
+      body: `Lộ trình ${updatedPath.title} (mục tiêu CEFR ${updatedPath.targetCefr}) đã được giáo viên hoàn tất.${slotsLine}`,
+      ccEmails: profile?.guardian?.email ? [profile.guardian.email] : undefined,
+      referenceType: 'LearningPath',
+      referenceId: String(updatedPath._id),
+      sendEmail: true,
+    }).catch(() => undefined);
+  }
+
+  return updatedPath;
 }
 
 export async function proposeAdaptiveMilestoneIfTriggered(

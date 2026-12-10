@@ -319,7 +319,7 @@ export default function StudentToolsPage({
           {
             id: 'lookup' as const,
             badge: 'Aa',
-            title: 'Tra cứu từ vựng & Lưu SRS',
+            title: 'Tra cứu & Lưu từ vựng',
             desc: 'Gõ một từ để xem phiên âm IPA, từ loại, ví dụ, nghe phát âm và lưu ngay vào bộ thẻ Ôn tập.',
             tag: 'Không giới hạn',
           },

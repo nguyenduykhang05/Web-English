@@ -49,7 +49,7 @@ export default function StudentClassHubPage() {
 
       <Suspense fallback={<LoadingSkeleton rows={4} />}>
         {tab === 'schedule' && <BookingPage />}
-        {tab === 'homework' && <HomeworkPage />}
+        {tab === 'homework' && <HomeworkPage embedded />}
         {tab === 'plan' && <LearningPathPage forcedTab="plan" embedded />}
       </Suspense>
     </div>

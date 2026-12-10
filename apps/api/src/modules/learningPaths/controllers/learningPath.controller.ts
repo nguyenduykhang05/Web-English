@@ -8,6 +8,7 @@ import {
   MilestoneDecisionSchema,
   SubmitCourseExamSchema,
   SyncGuestPlacementSchema,
+  UpdateLearningPathPlanSchema,
   UpdateMilestoneProgressSchema,
   CreatePlacementTestSchema,
   UpdatePlacementTestSchema,
@@ -33,6 +34,7 @@ import {
   getActiveLearningPath,
   listPathTemplates,
   updateMilestoneProgress,
+  updatePersonalizedPathPlan,
 } from '../services/learningPath.service.js';
 import {
   answerPlacementStep,
@@ -205,6 +207,25 @@ export async function updateMilestoneProgressController(
       body,
       { id: req.user.id, role: req.user.role, ip: req.ip },
     );
+    res.json({ data });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updatePathPlanController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    if (!req.user) throw new AppError(401, 'UNAUTHORIZED', 'Unauthorized');
+    const body = UpdateLearningPathPlanSchema.parse(req.body);
+    const data = await updatePersonalizedPathPlan(req.params.pathId, body, {
+      id: req.user.id,
+      role: req.user.role,
+      ip: req.ip,
+    });
     res.json({ data });
   } catch (err) {
     next(err);

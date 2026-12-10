@@ -17,7 +17,6 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
 import { Panel } from '@/components/ui/Panel';
-import { TeacherQualityPanel } from '@/components/ui/TeacherQualityPanel';
 import { TeacherApplicationPanel } from '@/components/continuity/TeacherApplicationPanel';
 import { LoadingSkeleton } from '@/components/ui/States';
 
@@ -202,7 +201,6 @@ export default function AdminTeachersPage() {
         </div>
       </SectionBanner>
       <TeacherApplicationPanel />
-      <TeacherQualityPanel />
 
       {/* KPI Cards */}
       <div className="professional-metrics metrics-4 grid grid-cols-2 sm:grid-cols-4 gap-3.5">

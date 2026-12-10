@@ -603,8 +603,7 @@ export default function StudentDashboardPage() {
                           : 'Nghe & Nói'}
                     </span>
                     <div className="sd-daily-info">
-                      <strong>{task.title}</strong>
-                      <span>{task.reason}</span>
+                      <strong>{task.title.replace(/\s*\(VOA[^)]*\)/gi, '').trim()}</strong>
                     </div>
                     <span className="sd-daily-go">
                       Luyện ngay
@@ -657,12 +656,11 @@ export default function StudentDashboardPage() {
                       </span>
                       <span>
                         <Video size={14} aria-hidden="true" />
-                        <span>GV: {course.teacherName} · Trực tuyến 1-1</span>
+                        <span>GV: {course.teacherName}</span>
                       </span>
                       <span>
                         <CheckCircle2 size={14} aria-hidden="true" />
                         <span>
-                          Tình trạng:{' '}
                           <strong className={`sd-course-status is-${course.tone}`}>
                             {course.statusLabel}
                           </strong>

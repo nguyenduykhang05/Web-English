@@ -97,6 +97,7 @@ export async function listStudentLedger(
       reason: e.reason,
       referenceType: e.referenceType,
       referenceId: e.referenceId,
+      createdAt: (e as { createdAt?: Date }).createdAt?.toISOString() ?? null,
     })),
     meta: { page, limit, total },
   };

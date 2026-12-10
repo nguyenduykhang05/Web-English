@@ -129,6 +129,12 @@ export default function AdminDashboardPage() {
                   </article>
                 ))
               )}
+              <Link
+                to="/admin/quality"
+                className="inline-block text-xs font-medium text-accent-text hover:underline mt-2"
+              >
+                Mở không gian Chất lượng giảng dạy →
+              </Link>
             </DeskSection>
             <DeskSection title="Điều hành trung tâm" icon={Settings}>
               <DeskLink

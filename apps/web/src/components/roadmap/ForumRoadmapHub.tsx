@@ -1091,8 +1091,7 @@ export function ForumRoadmapHub({
                     <div className="ff-empty-stage">
                       <strong>Bậc {selectedVocabCefr} chưa có bộ thẻ hệ thống</strong>
                       <p>
-                        Hiện kho hệ thống có sẵn các bộ thẻ ở A1, B1, B2 — hãy chọn bậc khác ở cột
-                        bên trái hoặc tự thêm thẻ tại mục Ôn tập.
+                        Chọn bậc khác ở cột bên trái hoặc tự thêm thẻ từ vựng của bạn.
                       </p>
                     </div>
                   ) : activeVocabStageComputed.items.length > 0 ? (
