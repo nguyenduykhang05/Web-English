@@ -340,9 +340,10 @@ export async function getAdminDashboard() {
   ]);
   const dayStart = dayjs(now).tz('Asia/Ho_Chi_Minh').startOf('day').toDate();
   const dayEnd = dayjs(now).tz('Asia/Ho_Chi_Minh').endOf('day').toDate();
+  const todaySessionFilter = { startAt: { $lte: dayEnd }, endAt: { $gt: dayStart } };
   const [todaySessions, todaySessionsCount, pendingPaymentProofCount] = await Promise.all([
-    Session.find({ startAt: { $gte: dayStart, $lte: dayEnd } }).sort({ startAt: 1 }).limit(8).lean(),
-    Session.countDocuments({ startAt: { $gte: dayStart, $lte: dayEnd } }),
+    Session.find(todaySessionFilter).sort({ startAt: 1 }).limit(8).lean(),
+    Session.countDocuments(todaySessionFilter),
     Payment.countDocuments({ status: 'pending', 'paymentMeta.proofSubmittedAt': { $exists: true } }),
   ]);
   const participants = await User.find({ _id: { $in: todaySessions.flatMap(session => [session.studentId, session.teacherId]) } }).select('fullName').lean();

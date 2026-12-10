@@ -123,6 +123,53 @@ describe('Administration operations and financial integrity', () => {
       });
     return { invoice, enrollment, payment, pkg };
   }
+  it('includes a cross-midnight class consistently in the admin summary and all role calendars', async () => {
+    const day = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Ho_Chi_Minh',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+    const start = new Date(day + 'T00:00:00+07:00').getTime();
+    const dayEnd = new Date(start + 86400000 - 1);
+    const lesson = (offsetMinutes: number, roomCode: string) => ({
+      studentId: student.id,
+      teacherId: teacher.id,
+      title: 'Thực hành giao tiếp cùng giáo viên',
+      startAt: new Date(start + offsetMinutes * 60000),
+      endAt: new Date(start + (offsetMinutes + 60) * 60000),
+      durationMinutes: 60,
+      status: 'scheduled',
+      roomCode,
+      joinUrl: 'https://meet.jit.si/' + roomCode,
+    });
+    const [overlap] = await Session.create([
+      lesson(-30, 'cross-midnight'),
+      lesson(-60, 'ends-at-midnight'),
+      lesson(1440, 'next-day'),
+    ]);
+    const dashboard = await request(app)
+      .get('/api/v1/dashboards/admin')
+      .auth(admin.token, { type: 'bearer' });
+    expect(dashboard.status).toBe(200);
+    expect(dashboard.body.data.kpis.todaySessionsCount).toBe(1);
+    expect(dashboard.body.data.todaySessions.map((session: { id: string }) => session.id)).toEqual([
+      String(overlap._id),
+    ]);
+
+    for (const person of [admin, teacher, student]) {
+      const calendar = await request(app)
+        .get('/api/v1/sessions')
+        .query({ view: 'all', from: new Date(start).toISOString(), to: dayEnd.toISOString() })
+        .auth(person.token, { type: 'bearer' });
+      expect(calendar.status).toBe(200);
+      expect(calendar.body.data.items.map((session: { id: string }) => session.id)).toEqual([
+        String(overlap._id),
+      ]);
+      expect(calendar.body.data.meta.total).toBe(1);
+    }
+  });
+
   it('rejects a mismatched amount without activating or crediting a package', async () => {
     const { invoice, enrollment, payment } = await purchase();
     const response = await request(app)

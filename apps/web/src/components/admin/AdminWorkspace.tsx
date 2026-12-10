@@ -1,31 +1,10 @@
+import { WorkspaceEmpty } from '@/components/ui/Workspace';
 import type { ReactNode } from 'react';
-import { Link, useLocation } from 'react-router-dom';
-import {
-  BookOpen,
-  CalendarDays,
-  ChevronLeft,
-  ChevronRight,
-  ClipboardCheck,
-  Files,
-  GraduationCap,
-  LayoutDashboard,
-  Search,
-  Settings2,
-  Users,
-  Wallet,
-  X,
-} from 'lucide-react';
+import { useLocation } from 'react-router-dom';
+import { BookOpen, ChevronLeft, ChevronRight, Files, Search, X } from 'lucide-react';
+import { PortalPageHeader } from '@/components/ui/PortalPageHeader';
+import { SESSION_STATUS_LABELS } from '@/lib/sessionPresentation';
 import './adminWorkspace.css';
-
-const AREAS = {
-  teachers: { label: 'Giảng dạy', icon: GraduationCap, number: '02' },
-  students: { label: 'Học viên', icon: Users, number: '03' },
-  placement: { label: 'Học thuật', icon: ClipboardCheck, number: '04' },
-  schedule: { label: 'Lớp học', icon: CalendarDays, number: '05' },
-  courses: { label: 'Chương trình', icon: BookOpen, number: '06' },
-  enrollments: { label: 'Tài chính', icon: Wallet, number: '07' },
-  settings: { label: 'Hệ thống', icon: Settings2, number: '08' },
-};
 
 export function AdminPage({
   title,
@@ -39,50 +18,12 @@ export function AdminPage({
   children: ReactNode;
 }) {
   const { pathname } = useLocation();
-  const area = AREAS[pathname.split('/')[2] as keyof typeof AREAS] ?? {
-    label: 'Điều hành',
-    icon: LayoutDashboard,
-    number: '01',
-  };
-  const AreaIcon = area.icon;
   return (
-    <div className="admin-page" data-admin-area={pathname.split('/')[2] || 'overview'}>
-      <div className="admin-context">
-        <nav aria-label="Vị trí trang quản trị">
-          <Link to="/admin">WebEnglish</Link>
-          <ChevronRight size={13} aria-hidden="true" />
-          <span>{area.label}</span>
-        </nav>
-        <time
-          dateTime={new Intl.DateTimeFormat('en-CA', {
-            timeZone: 'Asia/Ho_Chi_Minh',
-            year: 'numeric',
-            month: '2-digit',
-            day: '2-digit',
-          }).format(new Date())}
-        >
-          <CalendarDays size={14} aria-hidden="true" />
-          {new Intl.DateTimeFormat('vi-VN', {
-            timeZone: 'Asia/Ho_Chi_Minh',
-            weekday: 'long',
-            day: 'numeric',
-            month: 'long',
-          }).format(new Date())}
-        </time>
-      </div>
-      <header className="admin-page-heading">
-        <div className="admin-heading-copy">
-          <div className="admin-heading-signature" aria-hidden="true">
-            <AreaIcon size={22} strokeWidth={1.6} />
-            <span>
-              QUẢN TRỊ ĐÀO TẠO <i>/ {area.number}</i>
-            </span>
-          </div>
-          <h1>{title}</h1>
-          <p>{description}</p>
-        </div>
-        {actions && <div className="admin-actions">{actions}</div>}
-      </header>
+    <div
+      className="admin-page dashboard-editorial"
+      data-admin-area={pathname.split('/')[2] || 'overview'}
+    >
+      <PortalPageHeader title={title} description={description} actions={actions} />
       {children}
     </div>
   );
@@ -251,22 +192,9 @@ export function AdminEmpty({
 }) {
   return (
     <div className="admin-empty">
-      <svg className="admin-empty-art" viewBox="0 0 120 92" fill="none" aria-hidden="true">
-        <path className="admin-art-floor" d="M12 81h96" />
-        <path
-          className="admin-art-sheet-back"
-          d="M35 14h48a5 5 0 0 1 5 5v57H30V19a5 5 0 0 1 5-5Z"
-          transform="rotate(9 59 45)"
-        />
-        <rect className="admin-art-sheet" x="27" y="12" width="57" height="68" rx="5" />
-        <path className="admin-art-rule" d="M39 29h31M39 39h31M39 49h17M39 59h12" />
-        <path className="admin-art-seal" d="m78 48 19 10v22H63V58l15-10Z" />
-        <path className="admin-art-check" d="m71 67 5 5 10-12" />
-        <circle className="admin-art-dot" cx="15" cy="45" r="3" />
-        <path className="admin-art-rule" d="M100 24v8m-4-4h8" />
-      </svg>
-      <strong>{title}</strong>
-      {description && <p>{description}</p>}
+      <WorkspaceEmpty title={title} icon={Files} detail>
+        {description}
+      </WorkspaceEmpty>
     </div>
   );
 }
@@ -406,17 +334,7 @@ export const LIFECYCLE_NAMES: Record<string, string> = {
   completed: 'Hoàn thành',
   churned: 'Ngừng học',
 };
-export const SESSION_NAMES: Record<string, string> = {
-  scheduled: 'Đã xếp lịch',
-  in_progress: 'Đang học',
-  completed: 'Đã kết thúc',
-  cancelled_by_student: 'Học viên hủy',
-  cancelled_by_teacher: 'Giáo viên hủy',
-  cancelled_by_admin: 'Trung tâm hủy',
-  rescheduled: 'Đã đổi lịch',
-  no_show_student: 'Học viên vắng',
-  no_show_teacher: 'Giáo viên vắng',
-};
+export const SESSION_NAMES = SESSION_STATUS_LABELS;
 
 export function adminDate(value?: string, withTime = true) {
   if (!value || !Number.isFinite(Date.parse(value))) return 'Chưa có';

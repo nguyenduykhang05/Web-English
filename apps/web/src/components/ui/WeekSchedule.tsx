@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CalendarDays } from 'lucide-react';
 import { getStoredAuthUser } from '@/lib/apiClient';
+import { sessionOccursOnDate } from '@/lib/sessionPresentation';
 import { WorkspaceEmpty, WorkspaceSessions } from './Workspace';
 
 interface Session {
@@ -51,14 +52,14 @@ export function WeekSchedule({
   }, [today]);
   const selectedDay = picked && days.some((day) => day.key === picked) ? picked : null;
   const shown = selectedDay
-    ? sessions.filter((session) => dateKey(new Date(session.startAt), timezone) === selectedDay)
+    ? sessions.filter((session) => sessionOccursOnDate(session, selectedDay, timezone))
     : sessions;
   return (
     <div className="week-schedule">
       <div className="week-schedule-strip" role="group" aria-label="Lọc lịch trong bảy ngày tới">
         {days.map((day) => {
-          const hasClass = sessions.some(
-            (session) => dateKey(new Date(session.startAt), timezone) === day.key,
+          const hasClass = sessions.some((session) =>
+            sessionOccursOnDate(session, day.key, timezone),
           );
           return (
             <button

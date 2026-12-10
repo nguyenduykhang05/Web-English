@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { BookOpen, CalendarDays, Video, type LucideIcon } from 'lucide-react';
 import { computeSessionRoomState, getStoredAuthUser } from '@/lib/apiClient';
 import { formatLocalDateTime } from '@/lib/utils';
+import { sessionStatusLabel } from '@/lib/sessionPresentation';
 import { LearningVisual } from './LearningVisual';
 import { EmptyArtwork, SectionBanner, type SectionVisual } from './SectionBanner';
 
@@ -169,14 +170,14 @@ interface Session {
   status?: string;
   teacherName?: string;
   studentName?: string;
-  roomCode: string;
+  roomCode?: string;
 }
 export function WorkspaceSessions({
   sessions,
   role,
 }: {
   sessions: Session[];
-  role: 'student' | 'teacher';
+  role: 'student' | 'teacher' | 'admin';
 }) {
   const zone = getStoredAuthUser()?.timezone || 'Asia/Ho_Chi_Minh';
   return (
@@ -191,7 +192,7 @@ export function WorkspaceSessions({
           timeZone: zone,
         }).format(new Date(session.startAt));
         return (
-          <article key={session.id}>
+          <article key={session.id} data-session-id={session.id}>
             <div className="workspace-session-date">
               <CalendarDays size={17} />
               <span>{date}</span>
@@ -200,19 +201,34 @@ export function WorkspaceSessions({
               <h3>{session.title}</h3>
               <p>
                 {start.timeLabel}–{end.timeLabel} ·{' '}
-                {role === 'student'
-                  ? session.teacherName || 'Giáo viên'
-                  : session.studentName || 'Học viên'}
+                {role === 'admin'
+                  ? [session.studentName || 'Học viên', session.teacherName || 'Giáo viên'].join(
+                      ' · ',
+                    )
+                  : role === 'student'
+                    ? session.teacherName || 'Giáo viên'
+                    : session.studentName || 'Học viên'}
               </p>
+              {role === 'admin' && (
+                <small className="workspace-session-state">
+                  {sessionStatusLabel(session.status)}
+                </small>
+              )}
             </div>
-            {room.isOpen ? (
+            {role === 'admin' ? (
+              <Link className="desk-text-link" to="/admin/schedule?tab=today">
+                Xem lịch
+              </Link>
+            ) : room.isOpen ? (
               <Link className="workspace-button" to={'/classroom/' + session.id}>
                 <Video size={16} />
                 Vào lớp
               </Link>
             ) : (
               <span className="workspace-status">
-                {Date.parse(session.endAt) <= Date.now() ? 'Đã kết thúc' : 'Sắp học'}
+                {Date.parse(session.endAt) <= Date.now()
+                  ? 'Đã kết thúc'
+                  : sessionStatusLabel(session.status)}
               </span>
             )}
           </article>

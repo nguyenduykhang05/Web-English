@@ -1,3 +1,5 @@
+import { PortalPageHeader } from '@/components/ui/PortalPageHeader';
+import { usePortalRefresh } from '@/hooks/usePortalRefresh';
 import {
   CalendarDays,
   CheckCircle2,
@@ -7,24 +9,17 @@ import {
   Users,
   Wallet,
 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { io } from 'socket.io-client';
 import {
   apiJson,
-  getAccessToken,
   getStoredAuthUser,
   type ApiTeacherDashboardDto,
   type ApiTeacherProfileDetailDto,
 } from '@/lib/apiClient';
 import { formatVND } from '@/lib/utils';
 import { ErrorNotice, LoadingSkeleton } from '@/components/ui/States';
-import {
-  WorkspaceHeading,
-  WorkspaceHero,
-  WorkspaceMetric,
-  WorkspaceEmpty,
-} from '@/components/ui/Workspace';
+import { WorkspaceHero, WorkspaceMetric, WorkspaceEmpty } from '@/components/ui/Workspace';
 import { DashboardDesk, DeskSection, DeskLink } from '@/components/ui/DashboardDesk';
 import { WeekSchedule } from '@/components/ui/WeekSchedule';
 
@@ -42,25 +37,13 @@ export default function TeacherDashboardPage() {
     if (dash.ok) setDashboard(dash.data);
     if (me.ok) setProfile(me.data);
   }, []);
-  useEffect(() => {
-    void load();
-    const socket = io('/', { auth: { token: getAccessToken() } });
-    ['classroom:session:updated', 'notification:new', 'teachers:availability-updated'].forEach(
-      (event) => socket.on(event, () => void load()),
-    );
-    const refresh = () => void load();
-    window.addEventListener('focus', refresh);
-    return () => {
-      socket.disconnect();
-      window.removeEventListener('focus', refresh);
-    };
-  }, [load]);
+  usePortalRefresh(load);
   const needsProfile =
     profile && (!profile.weeklyAvailability.length || profile.reviewStatus !== 'approved');
   const pending = dashboard?.pendingReports ?? [];
   return (
     <div className="workspace-stack dashboard-page dashboard-editorial">
-      <WorkspaceHeading
+      <PortalPageHeader
         title={'Chào ' + (user?.fullName ?? 'giáo viên')}
         description="Không gian giảng dạy"
       />

@@ -5,21 +5,82 @@
 
 :root {
   --experience-font: var(--font-sans);
-  --admin-canvas: color-mix(in srgb, var(--primary) 2%, var(--background));
+  --portal-title-size: 24px;
   --admin-accent-text: var(--primary-hover);
-  --admin-feature-bg: color-mix(in srgb, var(--primary-hover) 65%, var(--text-primary));
-  --admin-feature-ink: var(--ink-btn-text);
-  --admin-feature-muted: color-mix(in srgb, var(--admin-feature-ink) 73%, transparent);
-  --admin-feature-line: color-mix(in srgb, var(--admin-feature-ink) 18%, transparent);
-  --admin-feature-paper: color-mix(in srgb, var(--admin-feature-ink) 91%, var(--primary));
-  --admin-surface-shadow: 0 8px 32px color-mix(in srgb, var(--text-primary) 3%, transparent);
   --admin-focus-ring: 0 0 0 3px var(--primary-subtle);
+}
+
+/* Shared portal headings: identical hierarchy for learners, teachers and operations. */
+.workspace-shell .portal-page-heading .workspace-heading {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 22px;
+  margin: 0;
+}
+.workspace-shell .portal-page-heading h1 {
+  font-size: var(--portal-title-size);
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.025em;
+  margin: 0;
+}
+.workspace-shell .portal-page-heading p {
+  font-size: 13px;
+  color: var(--text-secondary);
+  line-height: 1.7;
+  margin: 5px 0 0;
+}
+.portal-heading-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 20px;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+}
+.portal-heading-actions time {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.portal-page-heading .workspace-heading > div:first-child {
+  min-width: 0;
+}
+.workspace-session-state {
+  display: block;
+  color: var(--accent-text);
+  font-size: 11px;
+  margin-top: 5px;
+}
+@media (max-width: 760px) {
+  .workspace-shell .portal-page-heading .workspace-heading {
+    flex-wrap: wrap;
+    gap: 15px;
+  }
+  .portal-heading-actions {
+    width: 100%;
+    align-items: flex-start;
+    flex-direction: column;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .portal-heading-actions > .admin-actions {
+    width: 100%;
+    min-width: 0;
+    flex-shrink: 1;
+  }
+  .portal-heading-actions time {
+    font-size: 11px;
+  }
 }
 
 [data-theme='dark'] {
   --admin-accent-text: var(--accent-text);
-  --admin-feature-bg: color-mix(in srgb, var(--primary-hover) 48%, var(--surface));
-  --admin-surface-shadow: none;
 }
 
 /* Re-alias scoped legacy tokens to the unified system */
@@ -36,10 +97,10 @@
   --bg-subtle: var(--surface-elevated);
   --bg-hover: var(--surface-hover);
   --border-hairline: var(--border);
-  --border-strong: #3A424E;
-  --text-primary: #EDEFF2;
-  --text-secondary: #9CA3AF;
-  --text-muted: #6B7280;
+  --border-strong: #3a424e;
+  --text-primary: #edeff2;
+  --text-secondary: #9ca3af;
+  --text-muted: #6b7280;
   --accent: var(--accent-text);
   --accent-soft: var(--primary-subtle);
   --ink-btn: var(--primary);
@@ -68,7 +129,7 @@
   --m-wash: var(--surface-elevated);
   --m-blue: var(--primary);
   --m-teal: var(--accent-text);
-  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-heading: var(--font-sans);
   font-family: var(--font-sans);
 }
@@ -78,8 +139,8 @@
 :root:not([data-theme='dark']) .marketing-home {
   --border-strong: #cbd2dc;
   --text-primary: #111827;
-  --text-secondary: #4B5563;
-  --text-muted: #6B7280;
+  --text-secondary: #4b5563;
+  --text-muted: #6b7280;
 }
 
 /* Flat solid canvas — no ambient radial washes or indigo tints */
@@ -155,7 +216,9 @@
   font-size: 14px;
   font-weight: 500;
   color: var(--text-secondary);
-  transition: background-color 0.14s ease, color 0.14s ease;
+  transition:
+    background-color 0.14s ease,
+    color 0.14s ease;
 }
 
 .workspace-navigation a:hover,
@@ -380,10 +443,13 @@
   padding: 28px 32px 24px;
   background-color: transparent;
   background-image:
-    var(--surface-accent-wash),
-    radial-gradient(var(--dot-grid-color) 1px, transparent 1px);
-  background-size: 100% 100%, 18px 18px;
-  background-position: 0 0, 8px 8px;
+    var(--surface-accent-wash), radial-gradient(var(--dot-grid-color) 1px, transparent 1px);
+  background-size:
+    100% 100%,
+    18px 18px;
+  background-position:
+    0 0,
+    8px 8px;
   border: 0;
   border-radius: 0;
   box-shadow: none;
@@ -575,6 +641,23 @@
   padding-top: 24px;
 }
 
+.workspace-shell .dashboard-editorial .desk-link .activity-visual {
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+}
+
+.workspace-shell .dashboard-editorial .desk-link .activity-visual > svg {
+  width: 18px;
+  height: 18px;
+  max-width: 18px;
+  max-height: 18px;
+  flex-shrink: 0;
+}
+
 .workspace-shell .desk-main > .desk-section + .desk-section {
   margin-top: 24px;
   border-top: 1px solid var(--border);
@@ -670,7 +753,11 @@
 }
 
 .workspace-shell .desk-rail .learner-skill-bars progress::-webkit-progress-value,
-.workspace-shell .desk-rail .learner-skill-bars > div:nth-child(n) progress::-webkit-progress-value {
+.workspace-shell
+  .desk-rail
+  .learner-skill-bars
+  > div:nth-child(n)
+  progress::-webkit-progress-value {
   background: var(--primary);
   border-radius: 9999px;
 }
@@ -680,8 +767,17 @@
   border-radius: 9999px;
 }
 
-[data-theme='dark'] .workspace-shell .desk-rail .learner-skill-bars progress::-webkit-progress-value,
-[data-theme='dark'] .workspace-shell .desk-rail .learner-skill-bars > div:nth-child(n) progress::-webkit-progress-value,
+[data-theme='dark']
+  .workspace-shell
+  .desk-rail
+  .learner-skill-bars
+  progress::-webkit-progress-value,
+[data-theme='dark']
+  .workspace-shell
+  .desk-rail
+  .learner-skill-bars
+  > div:nth-child(n)
+  progress::-webkit-progress-value,
 [data-theme='dark'] .workspace-shell .desk-rail .learner-skill-bars progress::-moz-progress-bar {
   background: var(--accent-text);
 }
@@ -859,14 +955,23 @@
 }
 
 .workspace-shell .dashboard-editorial .desk-journey [aria-current='step'] .desk-journey-marker,
-[data-theme='dark'] .workspace-shell .dashboard-editorial .desk-journey [aria-current='step'] .desk-journey-marker {
+[data-theme='dark']
+  .workspace-shell
+  .dashboard-editorial
+  .desk-journey
+  [aria-current='step']
+  .desk-journey-marker {
   background: var(--primary-subtle);
   border-color: var(--primary);
   color: var(--accent-text);
   box-shadow: none;
 }
 
-.workspace-shell .dashboard-editorial .desk-journey [aria-current='step'] .desk-journey-marker::before {
+.workspace-shell
+  .dashboard-editorial
+  .desk-journey
+  [aria-current='step']
+  .desk-journey-marker::before {
   display: none;
 }
 
@@ -949,7 +1054,12 @@
 }
 
 .workspace-shell .dashboard-editorial .week-schedule-strip > button.is-today > span,
-[data-theme='dark'] .workspace-shell .dashboard-editorial .week-schedule-strip > button.is-today > span {
+[data-theme='dark']
+  .workspace-shell
+  .dashboard-editorial
+  .week-schedule-strip
+  > button.is-today
+  > span {
   color: var(--accent-text);
   font-weight: 500;
 }
@@ -974,7 +1084,7 @@
 }
 
 [data-theme='dark'] .desk-path-status {
-  background: rgba(251, 191, 36, 0.10);
+  background: rgba(251, 191, 36, 0.1);
   color: var(--warning);
 }
 
@@ -1049,7 +1159,9 @@
     grid-template-columns: 1fr 1fr;
     gap: 16px 0;
   }
-  .workspace-shell .dashboard-editorial .desk-facts:has(> .workspace-metric:nth-child(3):last-child) {
+  .workspace-shell
+    .dashboard-editorial
+    .desk-facts:has(> .workspace-metric:nth-child(3):last-child) {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 0;
   }
@@ -1087,10 +1199,13 @@
   overflow: hidden;
   background-color: var(--surface);
   background-image:
-    var(--surface-accent-wash),
-    radial-gradient(var(--dot-grid-color) 1px, transparent 1px);
-  background-size: 100% 100%, 18px 18px;
-  background-position: 0 0, 8px 8px;
+    var(--surface-accent-wash), radial-gradient(var(--dot-grid-color) 1px, transparent 1px);
+  background-size:
+    100% 100%,
+    18px 18px;
+  background-position:
+    0 0,
+    8px 8px;
   border-right: 1px solid var(--border);
   color: var(--text-primary);
 }

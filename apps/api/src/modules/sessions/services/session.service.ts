@@ -128,12 +128,9 @@ export async function listSessionsForActor(
     const ids = people.map(person => person._id);
     filter.$or = [{ title: pattern }, { roomCode: pattern }, { teacherId: { $in: ids } }, { studentId: { $in: ids } }];
   }
-  if (query.from || query.to) {
-    const startRange: Record<string, Date> = {};
-    if (query.from) startRange.$gte = new Date(query.from);
-    if (query.to) startRange.$lte = new Date(query.to);
-    filter.startAt = startRange;
-  }
+  // Include sessions crossing the lower calendar boundary, without replacing the view filter.
+  if (query.from) filter.$and = [{ endAt: { $gt: new Date(query.from) } }];
+  if (query.to) filter.startAt = { $lte: new Date(query.to) };
 
   const page = Math.max(1, query.page);
   const limit = Math.min(100, Math.max(1, query.limit));

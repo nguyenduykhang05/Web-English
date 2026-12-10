@@ -141,6 +141,11 @@ test('admin workspaces render on desktop, phone and dark theme without broken na
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2),
       route,
     ).toBe(true);
+    for (const action of await page.locator('.portal-heading-actions button').all()) {
+      const bounds = await action.boundingBox();
+      expect(bounds, route + ' action').not.toBeNull();
+      expect(bounds!.x + bounds!.width, route + ' action fits the phone').toBeLessThanOrEqual(392);
+    }
     await page.screenshot({
       animations: 'disabled',
       path: testInfo.outputPath(

@@ -1,17 +1,11 @@
-import {
-  BookOpen,
-  CalendarClock,
-  CheckCircle2,
-  ChevronRight,
-  Clock,
-  Video,
-} from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { PortalPageHeader } from '@/components/ui/PortalPageHeader';
+import { WorkspaceSessions } from '@/components/ui/Workspace';
+import { usePortalRefresh } from '@/hooks/usePortalRefresh';
+import { BookOpen, CalendarClock, CheckCircle2, ChevronRight, Clock, Video } from 'lucide-react';
+import { useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { io } from 'socket.io-client';
 import {
   apiJson,
-  computeSessionRoomState,
   ensureSessionAccessToken,
   getStoredAuthUser,
   type ApiEnrollmentDto,
@@ -53,28 +47,6 @@ interface AttendanceCardData {
   pctNotYet: number;
 }
 
-function formatDayBadge(iso: string, timeZone: string): { day: string; month: string } {
-  const date = new Date(iso);
-  const parts = new Intl.DateTimeFormat('vi-VN', {
-    day: '2-digit',
-    month: 'numeric',
-    timeZone,
-  }).formatToParts(date);
-  const day = parts.find((p) => p.type === 'day')?.value ?? '';
-  const month = parts.find((p) => p.type === 'month')?.value ?? '';
-  return { day, month: month ? `thg ${month}` : '' };
-}
-
-function formatTimeRange(startIso: string, endIso: string, timeZone: string): string {
-  const fmt = new Intl.DateTimeFormat('vi-VN', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-    timeZone,
-  });
-  return `${fmt.format(new Date(startIso))} – ${fmt.format(new Date(endIso))}`;
-}
-
 function getSessionsForEnrollment(
   e: ApiEnrollmentDto,
   allSessions: ApiSessionDto[],
@@ -98,7 +70,10 @@ function classifyEnrollmentStatus(
   ) {
     return 'done';
   }
-  if (e.status === 'pending_payment' || (e.status === 'active' && e.mentorshipStatus === 'pending')) {
+  if (
+    e.status === 'pending_payment' ||
+    (e.status === 'active' && e.mentorshipStatus === 'pending')
+  ) {
     return 'waiting';
   }
   return 'active';
@@ -128,8 +103,7 @@ function buildAttendanceItem(
   const total = Math.max(purchasedSessions, attended + missed + scheduled);
   const notYet = Math.max(0, total - attended - missed);
   const pctAttended = total > 0 ? Math.round((attended / total) * 100) : 0;
-  const pctMissed =
-    total > 0 ? Math.min(100 - pctAttended, Math.round((missed / total) * 100)) : 0;
+  const pctMissed = total > 0 ? Math.min(100 - pctAttended, Math.round((missed / total) * 100)) : 0;
   const pctNotYet = total > 0 ? Math.max(0, 100 - pctAttended - pctMissed) : 0;
 
   return {
@@ -205,26 +179,7 @@ export default function StudentDashboardPage() {
       sessions: prev.sessions || ses.ok,
     }));
   }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    let socket: ReturnType<typeof io> | undefined;
-    void load();
-    void ensureSessionAccessToken('student').then((token) => {
-      if (cancelled || !token) return;
-      socket = io('/', { auth: { token } });
-      ['classroom:session:updated', 'notification:new', 'placement:graded'].forEach((event) =>
-        socket?.on(event, () => void load()),
-      );
-    });
-    const refresh = () => void load();
-    window.addEventListener('focus', refresh);
-    return () => {
-      cancelled = true;
-      socket?.disconnect();
-      window.removeEventListener('focus', refresh);
-    };
-  }, [load]);
+  usePortalRefresh(load);
 
   const validEnrollments = useMemo(
     () => enrollments.filter((e) => !['cancelled', 'churned'].includes(e.status)),
@@ -457,17 +412,10 @@ export default function StudentDashboardPage() {
         </defs>
       </svg>
 
-      <header className="sd-header">
-        <h1>{'Chào ' + (user?.fullName ?? 'bạn')}</h1>
-        <span className="sd-date">
-          {new Intl.DateTimeFormat('vi-VN', {
-            weekday: 'long',
-            day: 'numeric',
-            month: 'long',
-            timeZone,
-          }).format(new Date())}
-        </span>
-      </header>
+      <PortalPageHeader
+        title={'Chào ' + (user?.fullName ?? 'bạn')}
+        description="Không gian học tập"
+      />
 
       {error && <ErrorNotice message={error} onRetry={() => void load()} />}
 
@@ -503,7 +451,12 @@ export default function StudentDashboardPage() {
                         )}
                       </svg>
                       <div className="sd-ring-center">
-                        <Icon size={17} strokeWidth={1.8} className="sd-ring-icon" aria-hidden="true" />
+                        <Icon
+                          size={17}
+                          strokeWidth={1.8}
+                          className="sd-ring-icon"
+                          aria-hidden="true"
+                        />
                         <span className="sd-ring-val">
                           <strong>{ring.value}</strong>
                           <span>{ring.unit}</span>
@@ -539,40 +492,7 @@ export default function StudentDashboardPage() {
                 <Link to="/student/booking?view=book">Đặt lịch học 1-1</Link>
               </div>
             ) : (
-              <div className="sd-schedule-list">
-                {upcomingSessions.slice(0, 3).map((ses) => {
-                  const badge = formatDayBadge(ses.startAt, timeZone);
-                  const room = computeSessionRoomState({
-                    ...ses,
-                    status: ses.status ?? 'scheduled',
-                  });
-                  return (
-                    <article className="sd-session-row" key={ses.id}>
-                      <div className="sd-session-date" aria-hidden="true">
-                        <strong>{badge.day}</strong>
-                        <span>{badge.month}</span>
-                      </div>
-                      <div className="sd-session-info">
-                        <strong>{ses.title}</strong>
-                        <span>
-                          {formatTimeRange(ses.startAt, ses.endAt, timeZone)}
-                          {ses.teacherName ? ` · ${ses.teacherName}` : ''}
-                        </span>
-                      </div>
-                      {room.isOpen ? (
-                        <Link className="sd-session-action is-live" to={`/classroom/${ses.id}`}>
-                          <Video size={14} aria-hidden="true" />
-                          Vào lớp ngay
-                        </Link>
-                      ) : (
-                        <Link className="sd-session-action" to="/student/booking">
-                          Sắp học
-                        </Link>
-                      )}
-                    </article>
-                  );
-                })}
-              </div>
+              <WorkspaceSessions sessions={upcomingSessions.slice(0, 3)} role="student" />
             )}
           </section>
 
@@ -582,9 +502,7 @@ export default function StudentDashboardPage() {
                 <div>
                   <h2 id="sd-plan-heading">Luyện tập cá nhân hóa hôm nay</h2>
                   {weakestSkills.length > 0 && (
-                    <p className="sd-section-sub">
-                      Ưu tiên củng cố: {weakestSkills.join(' · ')}
-                    </p>
+                    <p className="sd-section-sub">Ưu tiên củng cố: {weakestSkills.join(' · ')}</p>
                   )}
                 </div>
                 <Link className="sd-see-all" to="/student/vocab">
@@ -637,16 +555,9 @@ export default function StudentDashboardPage() {
                 <Link to="/student/billing">Đăng ký khóa học 1-1</Link>
               </div>
             ) : (
-              <div
-                className="sd-courses-grid"
-                data-count={Math.min(2, myCourseCards.length)}
-              >
+              <div className="sd-courses-grid" data-count={Math.min(2, myCourseCards.length)}>
                 {myCourseCards.map((course) => (
-                  <Link
-                    key={course.id}
-                    to="/student/path"
-                    className="sd-course-card"
-                  >
+                  <Link key={course.id} to="/student/path" className="sd-course-card">
                     <h3 className="sd-course-title">{course.title}</h3>
                     <div className="sd-course-meta">
                       <span>
@@ -684,9 +595,7 @@ export default function StudentDashboardPage() {
                       <div>
                         <span>Bài tập</span>
                         <strong>
-                          {course.totalHw > 0
-                            ? `${course.doneHw} / ${course.totalHw}`
-                            : '—'}
+                          {course.totalHw > 0 ? `${course.doneHw} / ${course.totalHw}` : '—'}
                         </strong>
                       </div>
                     </div>
