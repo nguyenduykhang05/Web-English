@@ -132,10 +132,10 @@ export function ClassroomWhiteboard({
           <button
             type="button"
             onClick={() => setEraserMode((v) => !v)}
-            className={`ml-1 px-2 py-1 rounded text-xs font-semibold flex items-center gap-1 cursor-pointer border ${
+            className={`ml-1 px-2.5 py-1 rounded-[6px] text-xs font-medium flex items-center gap-1 cursor-pointer border ${
               eraserMode
-                ? 'bg-accent text-white border-accent'
-                : 'bg-subtle text-ink-secondary border-hairline'
+                ? 'bg-[var(--primary)] text-white border-[var(--primary)]'
+                : 'bg-[var(--surface-elevated)] text-[var(--text-secondary)] border-[var(--border)] hover:text-[var(--text-primary)]'
             }`}
           >
             <Eraser className="h-3 w-3" />
@@ -144,8 +144,8 @@ export function ClassroomWhiteboard({
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="text-[11px] font-mono text-ink-muted flex items-center gap-1">
-            <PenTool className="h-3 w-3 text-emerald-600" />
+          <span className="text-[11px] font-mono text-[var(--text-muted)] flex items-center gap-1">
+            <PenTool className="h-3 w-3 text-[var(--accent-text)]" />
             <span>{transportLabel}</span>
           </span>
           <Button variant="secondary" size="sm" onClick={onClearBoard}>
@@ -155,7 +155,7 @@ export function ClassroomWhiteboard({
         </div>
       </div>
 
-      <div className="flex-1 min-h-[280px] rounded-[var(--radius-md)] overflow-hidden border border-hairline bg-white">
+      <div className="flex-1 min-h-[260px] rounded-[8px] overflow-hidden border border-[var(--border)] bg-white">
         <canvas
           ref={canvasRef}
           width={560}
@@ -167,7 +167,7 @@ export function ClassroomWhiteboard({
           className="w-full h-full touch-none cursor-crosshair block"
         />
       </div>
-      <p className="text-[11px] text-ink-muted">
+      <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
         Vẽ trực tiếp ký hiệu IPA, gạch chân lỗi câu hoặc ghi chú tức thời — đồng bộ thẳng giữa Giảng viên và Học viên.
       </p>
     </div>

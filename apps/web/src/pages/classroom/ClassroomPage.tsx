@@ -14,7 +14,6 @@ import {
   Plus,
   RefreshCw,
   Send,
-  Sparkles,
   Users,
   Volume2,
 } from 'lucide-react';
@@ -26,6 +25,7 @@ import {
   type ApiLearningPathDto,
   type ApiLessonDto,
   type ApiSessionDto,
+  type ApiSessionMaterialDto,
 } from '@/lib/apiClient';
 import { formatLocalDateTime } from '@/lib/utils';
 import { useUIStore } from '@/stores/useUIStore';
@@ -44,8 +44,12 @@ import { PostSessionEvaluationModal } from './PostSessionEvaluationModal';
 import { LessonBoard } from './LessonBoard';
 import { ReadAloudButton } from '@/components/ui/LearningKit';
 import { MascotSvg } from '@/layout/PublicLayout';
-import { getInitials } from '@/lib/utils';
-import { Hand, Mic, Video } from 'lucide-react';
+import {
+  getTrackByGoalType,
+  getTrackById,
+  resolveUnlockedLevelIndex,
+} from '@/lib/courseTracksCatalog';
+import './classroom.css';
 
 type DeckTab = 'vocab' | 'notes' | 'board' | 'plan' | 'chat';
 type ClassroomGateState = 'verifying' | 'authorized' | 'forbidden' | 'closed_window' | 'room_full';
@@ -64,7 +68,7 @@ function formatElapsedClock(
       elapsedSec = Math.max(0, Math.floor((currentServerTime - startMs) / 1000));
     }
   }
-  const mm = String(Math.min(99, Math.floor(elapsedSec / 60))).padStart(2, '0');
+  const mm = String(Math.floor(elapsedSec / 60)).padStart(2, '0');
   const ss = String(elapsedSec % 60).padStart(2, '0');
   return `${mm}:${ss} / ${String(Math.floor(totalSec / 60)).padStart(2, '0')}:00`;
 }
@@ -123,6 +127,7 @@ export default function ClassroomPage() {
   const [handRaised, setHandRaised] = useState(false);
   const [activeTab, setActiveTab] = useState<DeckTab>('vocab');
   const [deckOpen, setDeckOpen] = useState(true);
+  const deckBeforePresentRef = useRef<boolean | null>(null);
   const [unreadChatCount, setUnreadChatCount] = useState(0);
 
   const [showLeaveConfirmModal, setShowLeaveConfirmModal] = useState(false);
@@ -133,6 +138,13 @@ export default function ClassroomPage() {
   const [term, setTerm] = useState('');
   const [correction, setCorrection] = useState('');
   const [contextNote, setContextNote] = useState('');
+  const [sessionMaterials, setSessionMaterials] = useState<ApiSessionMaterialDto[]>([]);
+  const [newMatTitle, setNewMatTitle] = useState('');
+  const [newMatUrl, setNewMatUrl] = useState('');
+  const [newMatKind, setNewMatKind] = useState<'slide' | 'pdf' | 'audio' | 'link'>('slide');
+  const [recordingUrlInput, setRecordingUrlInput] = useState('');
+  const [recordingNoteInput, setRecordingNoteInput] = useState('');
+  const [savingMediaMeta, setSavingMediaMeta] = useState(false);
 
   const [chatInput, setChatInput] = useState('');
   const [messages, setMessages] = useState<
@@ -224,6 +236,9 @@ export default function ClassroomPage() {
       setLiveSession(sesRes.data);
       setProviderMode(sesRes.data.meetingProvider);
       setLiveSharedNotes(sesRes.data.sharedNotes ?? '');
+      setSessionMaterials(sesRes.data.materials ?? []);
+      setRecordingUrlInput(sesRes.data.recordingUrl ?? '');
+      setRecordingNoteInput(sesRes.data.recordingNote ?? '');
       setLiveQuickNotes(
         (sesRes.data.quickNotes ?? []).map((q) => ({
           id: q.id,
@@ -385,7 +400,7 @@ export default function ClassroomPage() {
       );
 
       socket.on('classroom:participant-joined', (evt: ClassroomParticipantInfo) => {
-        if (cancelled) return;
+        if (cancelled || (currentAuth?.id && evt.userId === currentAuth.id)) return;
         pushToast({
           tone: 'success',
           title: `${evt.role === 'teacher' ? 'Giảng viên' : 'Học viên'} ${evt.fullName} đã vào phòng`,
@@ -396,7 +411,7 @@ export default function ClassroomPage() {
       socket.on(
         'classroom:participant-left',
         (evt: { userId: string; role: string; fullName: string }) => {
-          if (cancelled) return;
+          if (cancelled || (currentAuth?.id && evt.userId === currentAuth.id)) return;
           pushToast({
             tone: 'neutral',
             title: `${evt.fullName} vừa rời phòng học`,
@@ -623,6 +638,21 @@ export default function ClassroomPage() {
     }
   }, [messages, activeTab]);
 
+  const handlePresentationChange = useCallback((presenting: boolean) => {
+    if (presenting) {
+      setDeckOpen((prev) => {
+        if (deckBeforePresentRef.current === null) {
+          deckBeforePresentRef.current = prev;
+        }
+        return false;
+      });
+    } else if (deckBeforePresentRef.current !== null) {
+      const restore = deckBeforePresentRef.current;
+      deckBeforePresentRef.current = null;
+      setDeckOpen(restore);
+    }
+  }, []);
+
   const activeTitle = liveSession?.title ?? 'Lớp học tiếng Anh 1-1';
   const activeTeacherName = liveSession?.teacherName ?? 'Giảng viên 1-1';
   const activeStudentName = liveSession?.studentName ?? 'Học viên 1-1';
@@ -845,32 +875,64 @@ export default function ClassroomPage() {
     window.speechSynthesis.speak(utterance);
   };
 
-  const activeMilestones = useMemo(() => {
-    if (livePath && livePath.milestones.length > 0) {
-      return livePath.milestones.filter((m) => m.status !== 'rejected');
-    }
-    return null;
-  }, [livePath]);
+  const activeTrack = useMemo(() => {
+    const title = (liveSession?.title ?? '').toLowerCase();
+    if (/toeic/i.test(title)) return getTrackById('toeic');
+    if (/business|executive|công sở|công việc/i.test(title)) return getTrackById('business');
+    if (/giao tiếp|everyday|communication/i.test(title)) return getTrackById('communication');
+    if (/ielts/i.test(title)) return getTrackById('ielts');
+    return getTrackByGoalType(livePath?.goalType) ?? getTrackById('ielts');
+  }, [liveSession?.title, livePath?.goalType]);
 
-  const activeTopicLesson = liveLessons[0];
+  const activeLevelIndex = useMemo(() => {
+    const idx = resolveUnlockedLevelIndex(
+      activeTrack,
+      livePath?.monitoring?.currentCefr ?? 'A1',
+      true,
+    );
+    return Math.max(0, idx);
+  }, [activeTrack, livePath?.monitoring?.currentCefr]);
+
+  const activeLevel = activeTrack.levels[activeLevelIndex] ?? activeTrack.levels[0];
+  const nextLevel = activeTrack.levels[activeLevelIndex + 1] ?? null;
+
+  const activeTopicLesson = useMemo(() => {
+    if (liveLessons.length === 0) return undefined;
+    const trackPattern: Record<string, RegExp> = {
+      ielts: /ielts/i,
+      toeic: /toeic/i,
+      business: /business|executive|briefing|stakeholder/i,
+      communication: /communication|pronunciation|ipa|speaking/i,
+    };
+    const byTrack = liveLessons.find((lesson) =>
+      trackPattern[activeTrack.id]?.test(
+        `${lesson.title} ${lesson.description ?? ''} ${lesson.sourceName ?? ''}`,
+      ),
+    );
+    if (byTrack) return byTrack;
+
+    const sessionTitle = liveSession?.title ?? '';
+    if (/speaking|pronunciation/i.test(sessionTitle)) {
+      const bySkill = liveLessons.find((lesson) =>
+        /speaking|pronunciation|ipa/i.test(`${lesson.title} ${lesson.description ?? ''}`),
+      );
+      if (bySkill) return bySkill;
+    }
+    return liveLessons[0];
+  }, [liveLessons, activeTrack.id, liveSession?.title]);
 
   if (gateState !== 'authorized' || !liveSession) {
     const localWindow = liveSession?.startAt
       ? formatLocalDateTime(liveSession.startAt, authUser?.timezone ?? 'Asia/Ho_Chi_Minh', 'vi-VN')
       : null;
     return (
-      <div id="classroom-gate-content" lang="vi-VN" className="classroom-gate min-h-dvh flex flex-col">
-        <header className="classroom-learning-header flex flex-wrap items-center justify-between gap-4 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <MascotSvg className="w-11 h-11 shrink-0" />
+      <div id="classroom-gate-content" lang="vi-VN" className="cr-gate">
+        <header className="cr-header">
+          <div className="cr-header-left">
+            <MascotSvg className="w-8 h-8 shrink-0" />
             <div className="min-w-0">
-              <p
-                className="text-[20px] sm:text-[24px] font-extrabold text-[#1F2A44] leading-tight truncate"
-                style={{ fontFamily: 'var(--font-heading)' }}
-              >
-                {liveSession?.title || 'Phòng học 1 kèm 1'}
-              </p>
-              <p className="text-sm font-bold text-[#55607A]">
+              <p className="cr-title">{liveSession?.title || 'Phòng học 1 kèm 1'}</p>
+              <p className="cr-subtitle">
                 {gateState === 'verifying'
                   ? 'Đang kiểm tra phiên học…'
                   : gateState === 'closed_window'
@@ -879,172 +941,169 @@ export default function ClassroomPage() {
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2.5 shrink-0">
-            <ReadAloudButton compact contentId="classroom-gate-content" />
-            <Link
-              to={backPath}
-              className="inline-flex items-center gap-2 h-12 px-5 rounded-2xl border-2 border-[#2A62E0] bg-white hover:bg-[#E3ECFF] text-base font-extrabold text-[#2A62E0] shrink-0 ui-transition"
-            >
-              <ArrowLeft className="h-5 w-5" aria-hidden="true" />
+          <div className="cr-header-right">
+            <span className="cr-readaloud">
+              <ReadAloudButton compact contentId="classroom-gate-content" />
+            </span>
+            <Link to={backPath} className="cr-btn-leave-top">
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
               <span>Rời lớp</span>
             </Link>
           </div>
         </header>
 
         <div className="flex-1 flex flex-col items-center justify-center p-4">
-        <div className="w-full max-w-lg rounded-[var(--radius-card)] border-2 border-hairline bg-surface p-6 sm:p-8 space-y-5">
-          <ReadAloudButton contentId="classroom-gate-content" />
-          <div className="flex items-center gap-3">
-            <div
-              className={`h-12 w-12 rounded-2xl flex items-center justify-center shrink-0 ${
-                gateState === 'forbidden'
-                  ? 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
-                  : gateState === 'room_full'
-                    ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
-                    : 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
-              }`}
-            >
-              {gateState === 'forbidden' ? (
-                <Lock className="h-6 w-6" aria-hidden="true" />
-              ) : gateState === 'room_full' ? (
-                <Users className="h-6 w-6" aria-hidden="true" />
-              ) : (
-                <Clock className="h-6 w-6" aria-hidden="true" />
-              )}
-            </div>
-            <div className="min-w-0">
-              <p className="text-xs font-mono uppercase tracking-wider text-ink-muted">
-                Phòng học của con
-              </p>
-              <h1 className="text-lg font-bold text-ink">
-                {gateState === 'verifying'
-                  ? 'Đang mở phòng học…'
-                  : gateState === 'forbidden'
-                    ? 'Không có quyền vào phòng học này'
+          <div className="w-full max-w-lg rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-6 space-y-5">
+            <div className="flex items-center gap-3">
+              <div
+                className={`h-11 w-11 rounded-[8px] flex items-center justify-center shrink-0 border ${
+                  gateState === 'forbidden'
+                    ? 'bg-[var(--status-alert-bg)] text-[var(--status-alert-text)] border-[var(--status-alert-border)]'
                     : gateState === 'room_full'
-                      ? 'Phòng học đã đủ người'
-                      : 'Phòng chờ của lớp'}
-              </h1>
-            </div>
-          </div>
-
-          {liveSession && (
-            <div className="p-3.5 rounded-xl bg-subtle border border-hairline space-y-1 text-xs">
-              <p className="font-bold text-ink">{liveSession.title}</p>
-              <p className="text-ink-secondary">{activeRole === 'student' ? activeTeacherName : activeStudentName}</p>
-              {localWindow && (
-                <p className="text-accent font-mono font-semibold">
-                  Lịch học: {localWindow.dateLabel} · {localWindow.timeLabel}
+                      ? 'bg-[var(--status-proposed-bg)] text-[var(--status-proposed-text)] border-[var(--status-proposed-border)]'
+                      : 'bg-[var(--primary-subtle)] text-[var(--accent-text)] border-[var(--accent-border)]'
+                }`}
+              >
+                {gateState === 'forbidden' ? (
+                  <Lock className="h-5 w-5" aria-hidden="true" />
+                ) : gateState === 'room_full' ? (
+                  <Users className="h-5 w-5" aria-hidden="true" />
+                ) : (
+                  <Clock className="h-5 w-5" aria-hidden="true" />
+                )}
+              </div>
+              <div className="min-w-0">
+                <p className="text-[11px] font-mono uppercase tracking-wider text-[var(--text-muted)]">
+                  Phòng học 1-1
                 </p>
+                <h1 className="text-base font-semibold text-[var(--text-primary)]">
+                  {gateState === 'verifying'
+                    ? 'Đang mở phòng học…'
+                    : gateState === 'forbidden'
+                      ? 'Không có quyền vào phòng học này'
+                      : gateState === 'room_full'
+                        ? 'Phòng học đã đủ người'
+                        : 'Phòng chờ trước giờ học'}
+                </h1>
+              </div>
+            </div>
+
+            {liveSession && (
+              <div className="cr-box space-y-1 text-xs">
+                <p className="font-semibold text-[var(--text-primary)]">{liveSession.title}</p>
+                <p className="text-[var(--text-secondary)]">
+                  {activeRole === 'student' ? activeTeacherName : activeStudentName}
+                </p>
+                {localWindow && (
+                  <p className="text-[var(--accent-text)] font-mono font-medium">
+                    Lịch học: {localWindow.dateLabel} · {localWindow.timeLabel}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {gateState !== 'verifying' && (
+              <p className="text-sm text-[var(--text-secondary)] leading-relaxed">{gateMessage}</p>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[var(--border)]">
+              <Link to={backPath} className="cr-btn-leave-top">
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                <span>Quay về lịch học</span>
+              </Link>
+
+              {gateState === 'closed_window' && isLiveObjectId && (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => setRetryNonce((n) => n + 1)}
+                >
+                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Kiểm tra lại phòng</span>
+                </Button>
               )}
             </div>
-          )}
-
-          {gateState !== 'verifying' && <p className="text-sm text-ink-secondary leading-relaxed">
-            {gateMessage}
-          </p>}
-
-
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-hairline">
-            <Link
-              to={backPath}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[var(--radius-sm)] bg-subtle hover:bg-hover border border-hairline-strong text-xs font-bold text-ink ui-transition"
-            >
-              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-              <span>Quay về lịch học</span>
-            </Link>
-
-            {gateState === 'closed_window' && isLiveObjectId && (
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => setRetryNonce((n) => n + 1)}
-              >
-                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Kiểm tra lại phòng</span>
-              </Button>
-            )}
           </div>
-        </div>
         </div>
       </div>
     );
   }
 
+  const teacherPresent =
+    participants.some((p) => p.role === 'teacher') || Boolean(liveSession?.teacherJoinedAt);
+  const studentPresent =
+    participants.some((p) => p.role === 'student') || Boolean(liveSession?.studentJoinedAt);
+
   return (
-    <div id="classroom-content" className={`classroom-learning classroom-${activeRole} min-h-dvh text-ink flex flex-col`}>
-      {/* Classroom Header (english-app/public/classroom.html lines 17-30) */}
-      <header className="classroom-learning-header flex flex-wrap items-center justify-between gap-4 shrink-0">
-        <div className="flex items-center gap-3 min-w-0 flex-1">
-          <MascotSvg className="w-11 h-11 shrink-0" />
+    <div id="classroom-content" className={`cr-shell classroom-${activeRole}`}>
+      {/* Slim Studio Header */}
+      <header className="cr-header">
+        <div className="cr-header-left">
+          <MascotSvg className="w-8 h-8 shrink-0" />
           <div className="min-w-0">
-            <p
-              className="text-[20px] sm:text-[24px] font-extrabold text-[#1F2A44] leading-tight truncate"
-              style={{ fontFamily: 'var(--font-heading)' }}
-              title={activeTitle}
-            >
+            <h1 className="cr-title" title={activeTitle}>
               {activeTitle}
-            </p>
-            <div className="flex flex-wrap items-center gap-2 text-sm font-bold text-[#55607A]">
+            </h1>
+            <div className="cr-subtitle">
               <span>
                 {activeRole === 'student'
                   ? `Học với ${activeTeacherName}`
                   : `Học viên: ${activeStudentName}`}
               </span>
-              <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#F4F8FF] border border-[#C9D8FA] text-xs font-extrabold text-[#2A62E0]">
-                <span
-                  className={`h-2 w-2 rounded-full ${
-                    participants.some((p) => p.role === 'teacher') || liveSession?.teacherJoinedAt
-                      ? 'bg-emerald-500'
-                      : 'bg-slate-400'
-                  }`}
-                />
+              <span className="hidden md:inline-flex cr-presence">
+                <span className="cr-presence-sep">·</span>
+                <span className={`cr-dot ${teacherPresent ? 'cr-dot--online' : ''}`} />
                 <span>GV: {activeTeacherName}</span>
-                <span>⟷</span>
-                <span
-                  className={`h-2 w-2 rounded-full ${
-                    participants.some((p) => p.role === 'student') || liveSession?.studentJoinedAt
-                      ? 'bg-emerald-500'
-                      : 'bg-slate-400'
-                  }`}
-                />
+                <span className="cr-presence-sep">↔</span>
+                <span className={`cr-dot ${studentPresent ? 'cr-dot--online' : ''}`} />
                 <span>HV: {activeStudentName}</span>
               </span>
             </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5 shrink-0">
-          <div className="flex items-center gap-2 px-4 py-2 rounded-full bg-[#E3ECFF] text-[#2A62E0] text-base sm:text-lg font-extrabold shrink-0">
-            <Clock className="h-5 w-5 text-[#2A62E0]" aria-hidden="true" />
+        <div className="cr-header-right">
+          <div className="cr-clock" title="Thời lượng buổi học">
+            <Clock className="h-3.5 w-3.5 text-[var(--accent-text)]" aria-hidden="true" />
             <span>{clockLabel}</span>
           </div>
 
-          <span className="px-3 py-1.5 rounded-full bg-[#FFF1C2] text-[#1F2A44] text-xs sm:text-sm font-extrabold shrink-0">
-            {socketConnected
-              ? participants.length >= 2
-                ? 'Live 2/2'
-                : 'Live 1/2'
-              : 'Live 1-1'}
+          <span
+            className={`cr-live-pill ${participants.length >= 2 ? 'cr-live-pill--full' : ''}`}
+          >
+            <span
+              className={`cr-dot ${
+                participants.length >= 2 ? 'cr-dot--online' : 'cr-dot--waiting'
+              }`}
+            />
+            <span>
+              {socketConnected
+                ? participants.length >= 2
+                  ? 'Live 2/2'
+                  : 'Live 1/2'
+                : 'Live 1-1'}
+            </span>
           </span>
 
-          <ReadAloudButton compact contentId="lesson-board-content" />
+          <span className="cr-readaloud">
+            <ReadAloudButton compact contentId="lesson-board-content" />
+          </span>
 
           <button
             type="button"
             onClick={() => setShowLeaveConfirmModal(true)}
-            className="inline-flex items-center gap-2 h-12 px-5 rounded-2xl border-2 border-[#2A62E0] bg-white hover:bg-[#E3ECFF] text-base font-extrabold text-[#2A62E0] shrink-0 cursor-pointer ui-transition"
+            className="cr-btn-leave-top"
             title="Rời phòng học (cần xác nhận)"
           >
-            <ArrowLeft className="h-5 w-5" aria-hidden="true" />
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             <span>Rời lớp</span>
           </button>
         </div>
       </header>
 
       {classroomError && (
-        <div className="w-full px-3 pt-2 shrink-0">
-          <div className="p-2.5 rounded-lg border border-[var(--status-alert-border)] bg-[var(--status-alert-bg)] text-xs text-[var(--status-alert-text)] flex flex-wrap items-center justify-between gap-2">
+        <div className="w-full px-4 pt-2 shrink-0">
+          <div className="p-2.5 rounded-[8px] border border-[var(--status-alert-border)] bg-[var(--status-alert-bg)] text-xs text-[var(--status-alert-text)] flex flex-wrap items-center justify-between gap-2">
             <span>{classroomError}</span>
             {(activeRole === 'teacher' || authUser?.role === 'admin') && liveSession && (
               <Button variant="primary" size="sm" onClick={() => void handleStartLiveSession()}>
@@ -1055,10 +1114,9 @@ export default function ClassroomPage() {
         </div>
       )}
 
-      {/* Full-Bleed Zoom Split Workspace */}
-      <div className="classroom-learning-workspace">
-        <div id="lesson-board-content" lang="vi-VN"><LessonBoard words={displayedQuickNotes.filter(item => item.kind === 'vocab')} onRead={() => { if (!micOn) { setMicOn(true); emitMediaState(true, camOn, false); } }} /></div>
-        <div className="classroom-video-column"><ClassroomStage
+      {/* Main 2-Column Editorial Studio: Video Stage (left) + Coaching Panel (right) */}
+      <div className={`cr-body ${deckOpen ? '' : 'cr-body--collapsed'}`}>
+        <ClassroomStage
           sessionId={sessionId}
           isLiveSession={Boolean(liveSession)}
           sessionStatus={liveSession.status}
@@ -1082,6 +1140,7 @@ export default function ClassroomPage() {
           rtcRole={rtcRole}
           deckOpen={deckOpen}
           onToggleDeck={() => setDeckOpen((v) => !v)}
+          onPresentationChange={handlePresentationChange}
           onRequestLeave={() => setShowLeaveConfirmModal(true)}
           onRequestEndSession={() => setShowEndConfirmModal(true)}
           onOpenEvaluation={() => setShowEvaluationModal(true)}
@@ -1111,76 +1170,52 @@ export default function ClassroomPage() {
             );
           }}
         />
-        <section className="classroom-teacher-words">
-          <div
-            className="w-11 h-11 shrink-0 rounded-full bg-[#FFC93C] text-[#1F2A44] flex items-center justify-center font-extrabold text-xl"
-            style={{ fontFamily: 'var(--font-heading)' }}
-            aria-hidden="true"
-          >
-            {getInitials(activeTeacherName, 'L')}
-          </div>
-          <div className="flex-1 min-w-0">
-            <h2>{activeTeacherName} nói</h2>
-            <p className="text-[18px] font-bold text-[#1F2A44] leading-snug">
-              {messages.filter((message) => message.sender === activeTeacherName).slice(-1)[0]?.text ||
-                'Con nhìn tranh, bấm Nghe rồi đọc to cùng thầy cô nhé!'}
-            </p>
-          </div>
-        </section></div>
 
-        {/* Collapsible Coaching & Study Drawer (english-app warm white theme) */}
+        {/* Right Coaching & Study Panel */}
         <aside
           aria-label="Công cụ học tập và tin nhắn"
-          className={`${
-            deckOpen ? 'flex' : 'hidden'
-          } classroom-study-tools w-full shrink-0 flex-col min-h-0 overflow-hidden`}
+          className={deckOpen ? 'cr-panel' : 'hidden'}
         >
-          {/* Drawer Tab Headers */}
-          <div className="flex items-center justify-between gap-1.5 px-3 py-2.5 border-b-2 border-[#EFE3CC] bg-[#FFF8EC] shrink-0 overflow-x-auto">
+          <div className="cr-tabs" role="tablist" aria-label="Công cụ buổi học">
             {(
               [
-                { id: 'vocab', label: `Lỗi & Từ vựng (${displayedQuickNotes.length})` },
-                { id: 'notes', label: 'Ghi chú chung' },
-                { id: 'board', label: 'Bảng trắng 1-1' },
-                { id: 'plan', label: 'Mục tiêu buổi' },
+                { id: 'vocab', label: `Từ vựng (${displayedQuickNotes.length})` },
+                { id: 'notes', label: 'Ghi chú' },
+                { id: 'board', label: 'Bảng trắng' },
+                { id: 'plan', label: 'Mục tiêu' },
                 {
                   id: 'chat',
-                  label: unreadChatCount > 0 ? `Chat (${unreadChatCount} mới)` : 'Chat',
+                  label: unreadChatCount > 0 ? `Chat (${unreadChatCount})` : 'Chat',
                 },
               ] as const
             ).map((tItem) => (
               <button
                 key={tItem.id}
                 type="button"
+                role="tab"
+                aria-selected={activeTab === tItem.id}
                 onClick={() => setActiveTab(tItem.id)}
-                className={`px-3.5 py-2 text-sm font-extrabold rounded-2xl whitespace-nowrap cursor-pointer ui-transition shrink-0 ${
-                  activeTab === tItem.id
-                    ? 'bg-[#E3ECFF] text-[#2A62E0]'
-                    : 'text-[#55607A] hover:text-[#1F2A44] hover:bg-[#F3EDE0]'
-                }`}
+                className={`cr-tab ${activeTab === tItem.id ? 'cr-tab--active' : ''}`}
               >
                 {tItem.label}
               </button>
             ))}
           </div>
 
-          <div className="flex-1 min-h-0 p-3.5 sm:p-4 overflow-y-auto space-y-3.5">
+          <div id="lesson-board-content" lang="vi-VN" className="cr-panel-scroll">
             {activeTab === 'vocab' && (
               <>
                 {activeRole === 'teacher' ? (
-                  <form
-                    onSubmit={handleAddEntry}
-                    className="p-3.5 rounded-xl bg-[#1A1D27] border border-white/10 space-y-2.5"
-                  >
+                  <form onSubmit={handleAddEntry} className="cr-box space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-white">
-                        Gắn thẻ nhanh (Đồng bộ tức thời)
+                      <span className="text-xs font-semibold text-[var(--text-primary)]">
+                        Gắn thẻ nhanh
                       </span>
                       <select
                         value={kind}
                         onChange={(e) => setKind(e.target.value as MistakeVocabEntry['kind'])}
                         aria-label="Loại thẻ"
-                        className="h-7 px-2 rounded-lg bg-[#0E1017] border border-white/15 text-xs text-white"
+                        className="cr-field !w-auto !py-1 !px-2 text-xs"
                       >
                         <option value="vocab">Từ vựng mới</option>
                         <option value="grammar">Lỗi ngữ pháp</option>
@@ -1194,7 +1229,7 @@ export default function ClassroomPage() {
                       onChange={(e) => setTerm(e.target.value)}
                       placeholder="Cụm từ / Lỗi học viên vừa nói..."
                       aria-label="Từ hoặc lỗi cần luyện"
-                      className="w-full h-8 px-2.5 rounded-lg bg-[#0E1017] border border-white/15 text-xs text-white placeholder-white/40"
+                      className="cr-field"
                     />
                     <input
                       type="text"
@@ -1202,16 +1237,16 @@ export default function ClassroomPage() {
                       onChange={(e) => setCorrection(e.target.value)}
                       placeholder="Nghĩa chuẩn / Cách sửa đúng..."
                       aria-label="Nghĩa chuẩn hoặc cách sửa"
-                      className="w-full h-8 px-2.5 rounded-lg bg-[#0E1017] border border-white/15 text-xs text-white placeholder-white/40"
+                      className="cr-field"
                     />
                     <div className="flex gap-2">
                       <input
                         type="text"
                         value={contextNote}
                         onChange={(e) => setContextNote(e.target.value)}
-                        placeholder="Câu ví dụ ngữ cảnh (tuỳ chọn)"
+                        placeholder="Ví dụ ngữ cảnh (tuỳ chọn)"
                         aria-label="Câu ví dụ"
-                        className="flex-1 h-8 px-2.5 rounded-lg bg-[#0E1017] border border-white/15 text-xs text-white placeholder-white/40"
+                        className="cr-field flex-1"
                       />
                       <Button type="submit" variant="primary" size="sm">
                         <Plus className="h-3.5 w-3.5" />
@@ -1220,87 +1255,98 @@ export default function ClassroomPage() {
                     </div>
                   </form>
                 ) : (
-                  <div className="p-3.5 rounded-xl bg-gradient-to-r from-emerald-950/60 to-teal-950/40 border border-emerald-500/40 text-xs flex items-start gap-2.5">
-                    <Sparkles className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
-                    <div>
-                      <p className="font-bold text-emerald-300">Sổ từ vựng & Sửa lỗi buổi học</p>
-                      <p className="text-white/80 mt-0.5 leading-relaxed">
-                        Giảng viên đang đồng bộ từ vựng mới và sửa lỗi phát âm/ngữ pháp trực tiếp cho bạn trong phòng học.
-                      </p>
-                    </div>
+                  <div className="pb-2 border-b border-[var(--border)]">
+                    <p className="text-xs font-semibold text-[var(--text-primary)]">
+                      Sổ từ vựng &amp; Sửa lỗi trực tiếp
+                    </p>
+                    <p className="text-xs text-[var(--text-secondary)] mt-0.5 leading-relaxed">
+                      Từ mới và lỗi phát âm do giảng viên ghi lại sẽ đồng bộ tức thời tại đây.
+                    </p>
                   </div>
                 )}
 
-                <div className="space-y-2.5">
-                  {displayedQuickNotes.map((entry) => (
-                    <div
-                      key={entry.id}
-                      className="p-3 rounded-xl bg-[#1A1D27] border border-white/10 space-y-1.5"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <span className="font-mono text-xs font-bold text-white truncate">
-                            {entry.term}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => speakWord(entry.term)}
-                            aria-label={`Nghe phát âm ${entry.term}`}
-                            className="p-1 rounded text-white/50 hover:text-emerald-400 hover:bg-white/10 cursor-pointer ui-transition"
-                          >
-                            <Volume2 className="h-3.5 w-3.5" />
-                          </button>
-                          {entry.kind === 'pronunciation' && (
-                            <Link
-                              to="/student/homework?tab=ipa"
-                              target="_blank"
-                              rel="noreferrer"
-                              className="text-[10px] font-semibold text-teal-400 hover:underline shrink-0"
-                            >
-                              IPA ↗
-                            </Link>
-                          )}
-                        </div>
-                        <Badge
-                          tone={
-                            entry.kind === 'vocab'
-                              ? 'confirmed'
-                              : entry.kind === 'grammar'
-                                ? 'proposed'
-                                : 'alert'
-                          }
-                        >
-                          {entry.kind}
-                        </Badge>
-                      </div>
-                      <p className="text-xs font-semibold text-emerald-400">
-                        → {entry.correction}
-                      </p>
-                      {entry.contextNote && (
-                        <p className="text-xs text-white/60 italic">{entry.contextNote}</p>
-                      )}
-                    </div>
-                  ))}
+                <LessonBoard
+                  words={displayedQuickNotes.filter((item) => item.kind === 'vocab')}
+                  onRead={() => {
+                    if (!micOn) {
+                      setMicOn(true);
+                      emitMediaState(true, camOn, false);
+                    }
+                  }}
+                />
 
-                  {displayedQuickNotes.length === 0 && (
-                    <div className="py-8 text-center text-xs text-white/45">
-                      Chưa có từ vựng hoặc lỗi nào được gắn trong buổi học.
-                    </div>
-                  )}
-                </div>
+                {displayedQuickNotes.length > 0 ? (
+                  <div className="cr-note-list">
+                    {displayedQuickNotes.map((entry) => (
+                      <div key={entry.id} className="cr-note-row">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="font-mono text-xs font-semibold text-[var(--text-primary)] truncate">
+                              {entry.term}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => speakWord(entry.term)}
+                              aria-label={`Nghe phát âm ${entry.term}`}
+                              className="p-1 rounded-[5px] text-[var(--text-muted)] hover:text-[var(--accent-text)] hover:bg-[var(--surface-hover)] cursor-pointer transition-colors"
+                            >
+                              <Volume2 className="h-3.5 w-3.5" />
+                            </button>
+                            {entry.kind === 'pronunciation' && (
+                              <Link
+                                to="/student/homework?tab=ipa"
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-[11px] font-medium text-[var(--accent-text)] hover:underline shrink-0"
+                              >
+                                IPA ↗
+                              </Link>
+                            )}
+                          </div>
+                          <Badge
+                            tone={
+                              entry.kind === 'vocab'
+                                ? 'confirmed'
+                                : entry.kind === 'grammar'
+                                  ? 'proposed'
+                                  : 'alert'
+                            }
+                          >
+                            {entry.kind}
+                          </Badge>
+                        </div>
+                        <p className="text-xs font-medium text-[var(--accent-text)]">
+                          → {entry.correction}
+                        </p>
+                        {entry.contextNote && (
+                          <p className="text-xs text-[var(--text-secondary)] italic">
+                            {entry.contextNote}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="cr-empty">
+                    <p className="cr-empty-title">Chưa có từ vựng trong buổi học</p>
+                    <p>
+                      Giảng viên có thể gắn từ mới, lỗi ngữ pháp hoặc phát âm trong lúc dạy để hiển thị tại đây.
+                    </p>
+                  </div>
+                )}
               </>
             )}
 
             {activeTab === 'notes' && (
-              <div className="space-y-2 h-full flex flex-col">
+              <div className="flex flex-col h-full gap-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <div className="space-y-0.5">
-                    <span className="text-xs font-semibold text-white">
-                      Ghi chú chung của buổi học
+                    <span className="text-xs font-semibold text-[var(--text-primary)]">
+                      Ghi chú chung buổi học
                     </span>
                     {partnerTypingTarget === 'notes' && (
-                      <p className="text-[11px] font-mono text-emerald-400">
-                        ✎ {partnerTypingName} đang gõ trên bảng ghi chú...
+                      <p className="text-[11px] font-mono text-[var(--accent-text)]">
+                        {partnerTypingName} đang gõ...
                       </p>
                     )}
                   </div>
@@ -1313,7 +1359,7 @@ export default function ClassroomPage() {
                       Lưu ngay
                     </Button>
                   ) : (
-                    <span className="text-xs font-mono text-white/50">Đã đồng bộ</span>
+                    <span className="text-xs font-mono text-[var(--text-muted)]">Đã đồng bộ</span>
                   )}
                 </div>
                 <textarea
@@ -1322,7 +1368,7 @@ export default function ClassroomPage() {
                   value={displayedSharedNotes}
                   onChange={(e) => handleSharedNotesChange(e.target.value)}
                   placeholder="Ghi chú nội dung trọng tâm buổi học..."
-                  className="w-full flex-1 p-3 rounded-xl bg-[#0E1017] border border-white/15 text-xs font-sans text-white leading-relaxed placeholder-white/40 focus:border-emerald-500"
+                  className="cr-field flex-1 min-h-[260px] leading-relaxed resize-none"
                 />
               </div>
             )}
@@ -1338,65 +1384,79 @@ export default function ClassroomPage() {
 
             {activeTab === 'plan' && (
               <div className="space-y-4 text-xs">
-                <p className="font-bold text-white text-sm">
-                  {livePath?.title ?? 'Mục tiêu lộ trình buổi học 1-1'}
-                </p>
+                <div>
+                  <p className="font-semibold text-[var(--text-primary)] text-sm">
+                    {activeTrack.title}
+                  </p>
+                  <p className="text-[11px] text-[var(--text-secondary)] mt-0.5 leading-relaxed">
+                    {activeTrack.subtitle}
+                  </p>
+                </div>
 
-                {activeMilestones ? (
-                  <div className="space-y-2">
-                    {activeMilestones.slice(0, 4).map((ms) => (
-                      <div
-                        key={ms.id}
-                        className="p-3 rounded-xl bg-[#1A1D27] border border-white/10 flex items-start justify-between gap-2 text-white/80"
-                      >
-                        <div className="flex items-start gap-2">
-                          <CheckSquare className="h-3.5 w-3.5 text-emerald-400 shrink-0 mt-0.5" />
-                          <div>
-                            <p className="font-semibold text-white">{ms.title}</p>
-                            <p className="text-[11px] text-white/60">{ms.description}</p>
-                          </div>
-                        </div>
-                        <Badge tone={ms.status === 'proposed' ? 'proposed' : 'neutral'}>
-                          {ms.cefrTarget}
-                        </Badge>
-                      </div>
-                    ))}
+                {activeLevel && (
+                  <div className="cr-box space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-semibold text-[var(--text-primary)]">
+                        Bậc đang học: {activeLevel.name}
+                      </p>
+                      <Badge tone="confirmed">{activeLevel.rangeLabel}</Badge>
+                    </div>
+                    <p className="text-[11px] font-mono text-[var(--text-muted)]">
+                      {activeLevel.sessionsCount} buổi · {activeLevel.durationLabel} · Bậc{' '}
+                      {activeLevelIndex + 1}/{activeTrack.levels.length}
+                    </p>
+                    <p className="text-[var(--text-secondary)] leading-relaxed">
+                      {activeLevel.summary}
+                    </p>
+                    {nextLevel && (
+                      <p className="text-[11px] text-[var(--text-muted)] pt-1 border-t border-[var(--border)]">
+                        Bậc tiếp theo: <span className="text-[var(--text-secondary)]">{nextLevel.name}</span> ({nextLevel.rangeLabel})
+                      </p>
+                    )}
                   </div>
-                ) : (
-                  <div className="space-y-2">
-                    {[
-                      'Khởi động 5 phút: Ôn nhanh lỗi phát âm buổi trước',
-                      'Thực hành 20 phút: IELTS Speaking Part 3 có cấu trúc đối lập',
-                      'Sửa trực tiếp 15 phút: Nâng cấp từ vựng Band 5.5 → 7.0',
-                      'Chốt 10 phút: Giao bài tập về nhà cá nhân hoá',
-                    ].map((step) => (
-                      <div
-                        key={step}
-                        className="p-2.5 rounded-xl bg-[#1A1D27] border border-white/10 flex items-center gap-2 text-white/80"
-                      >
-                        <CheckSquare className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-                        <span>{step}</span>
+                )}
+
+                {activeLevel && (
+                  <div className="cr-note-list">
+                    {activeLevel.stages.map((stage) => (
+                      <div key={stage.title} className="cr-note-row">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-start gap-2">
+                            <CheckSquare className="h-3.5 w-3.5 text-[var(--accent-text)] shrink-0 mt-0.5" />
+                            <div>
+                              <p className="font-medium text-[var(--text-primary)]">{stage.title}</p>
+                              <p className="text-[11px] text-[var(--text-secondary)] mt-0.5 leading-relaxed">
+                                {stage.description}
+                              </p>
+                            </div>
+                          </div>
+                          <Badge tone="neutral">{stage.focus}</Badge>
+                        </div>
                       </div>
                     ))}
                   </div>
                 )}
 
-                <div className="pt-3 border-t border-white/10 space-y-2">
-                  <p className="font-semibold text-white">
+                <div className="space-y-2">
+                  <p className="font-semibold text-[var(--text-primary)]">
                     Giáo trình &amp; Tài liệu buổi học
                     {activeTopicLesson?.cefrLevel ? ` (${activeTopicLesson.cefrLevel})` : ''}
                   </p>
                   {activeTopicLesson ? (
-                    <div className="p-3 rounded-xl bg-[#1A1D27] border border-white/10 space-y-2">
-                      <p className="font-bold text-white">{activeTopicLesson.title}</p>
-                      <p className="text-white/70">{activeTopicLesson.description}</p>
-                      <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="cr-box space-y-2">
+                      <p className="font-semibold text-[var(--text-primary)]">
+                        {activeTopicLesson.title}
+                      </p>
+                      <p className="text-[var(--text-secondary)] leading-relaxed">
+                        {activeTopicLesson.description}
+                      </p>
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                         {activeTopicLesson.sourceUrl && (
                           <a
                             href={activeTopicLesson.sourceUrl}
                             target="_blank"
                             rel="noreferrer"
-                            className="inline-flex items-center gap-1 text-emerald-400 hover:underline"
+                            className="inline-flex items-center gap-1 text-[var(--accent-text)] hover:underline"
                           >
                             <span>Nguồn: {activeTopicLesson.sourceName ?? 'Giáo trình'}</span>
                             <ExternalLink className="h-3 w-3" aria-hidden="true" />
@@ -1416,9 +1476,219 @@ export default function ClassroomPage() {
                       </div>
                     </div>
                   ) : (
-                    <p className="text-xs text-white/50">
+                    <p className="text-xs text-[var(--text-secondary)]">
                       Chưa có giáo trình đính kèm riêng cho buổi học này.
                     </p>
+                  )}
+                </div>
+
+                {/* Attached Session Materials & Replay Recording */}
+                <div className="space-y-2 pt-3 border-t border-[var(--border)]">
+                  <p className="font-semibold text-[var(--text-primary)]">
+                    Tài liệu đính kèm trong buổi học ({sessionMaterials.length})
+                  </p>
+                  {sessionMaterials.length > 0 ? (
+                    <div className="cr-note-list">
+                      {sessionMaterials.map((mat) => (
+                        <div key={mat.id} className="cr-note-row flex items-center justify-between gap-2">
+                          <a
+                            href={mat.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1.5 text-[var(--accent-text)] hover:underline truncate"
+                          >
+                            <span className="uppercase text-[10px] font-mono text-[var(--text-muted)]">
+                              {mat.kind}
+                            </span>
+                            <span className="truncate">{mat.title}</span>
+                            <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+                          </a>
+                          {activeRole === 'teacher' && liveSession && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const nextList = sessionMaterials.filter((item) => item.id !== mat.id);
+                                setSavingMediaMeta(true);
+                                const res = await apiJson<ApiSessionDto>(
+                                  `/api/v1/sessions/${liveSession.id}/materials`,
+                                  {
+                                    method: 'PATCH',
+                                    body: JSON.stringify({
+                                      materials: nextList.map((m) => ({
+                                        title: m.title,
+                                        url: m.url,
+                                        kind: m.kind,
+                                      })),
+                                    }),
+                                  },
+                                );
+                                setSavingMediaMeta(false);
+                                if (res.ok) {
+                                  setSessionMaterials(res.data.materials ?? nextList);
+                                  pushToast({ tone: 'success', title: 'Đã gỡ tài liệu khỏi buổi học' });
+                                }
+                              }}
+                              className="text-[11px] text-[var(--text-muted)] hover:text-[var(--error)] cursor-pointer"
+                            >
+                              Xóa
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-[var(--text-secondary)]">
+                      Chưa có slide/PDF/audio đính kèm cho buổi học này.
+                    </p>
+                  )}
+
+                  {activeRole === 'teacher' && liveSession && (
+                    <div className="space-y-1.5 pt-1">
+                      <div className="flex gap-1.5">
+                        <input
+                          type="text"
+                          value={newMatTitle}
+                          onChange={(e) => setNewMatTitle(e.target.value)}
+                          placeholder="Tên tài liệu (VD: Slide Unit 3)"
+                          className="cr-field flex-1"
+                        />
+                        <select
+                          value={newMatKind}
+                          onChange={(e) =>
+                            setNewMatKind(e.target.value as 'slide' | 'pdf' | 'audio' | 'link')
+                          }
+                          aria-label="Loại tài liệu"
+                          className="cr-field w-24"
+                        >
+                          <option value="slide">Slide</option>
+                          <option value="pdf">PDF</option>
+                          <option value="audio">Audio</option>
+                          <option value="link">Link</option>
+                        </select>
+                      </div>
+                      <div className="flex gap-1.5">
+                        <input
+                          type="url"
+                          value={newMatUrl}
+                          onChange={(e) => setNewMatUrl(e.target.value)}
+                          placeholder="https://..."
+                          className="cr-field flex-1"
+                        />
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          disabled={savingMediaMeta || !newMatTitle.trim() || !newMatUrl.trim()}
+                          onClick={async () => {
+                            const nextList = [
+                              ...sessionMaterials.map((m) => ({
+                                title: m.title,
+                                url: m.url,
+                                kind: m.kind,
+                              })),
+                              {
+                                title: newMatTitle.trim(),
+                                url: newMatUrl.trim(),
+                                kind: newMatKind,
+                              },
+                            ];
+                            setSavingMediaMeta(true);
+                            const res = await apiJson<ApiSessionDto>(
+                              `/api/v1/sessions/${liveSession.id}/materials`,
+                              {
+                                method: 'PATCH',
+                                body: JSON.stringify({ materials: nextList }),
+                              },
+                            );
+                            setSavingMediaMeta(false);
+                            if (res.ok) {
+                              setSessionMaterials(res.data.materials ?? []);
+                              setNewMatTitle('');
+                              setNewMatUrl('');
+                              pushToast({ tone: 'success', title: 'Đã đính kèm tài liệu buổi học' });
+                            } else {
+                              pushToast({ tone: 'danger', title: 'Không lưu được tài liệu', description: res.message });
+                            }
+                          }}
+                        >
+                          Thêm
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Session Recording Replay Link */}
+                <div className="space-y-2 pt-3 border-t border-[var(--border)]">
+                  <p className="font-semibold text-[var(--text-primary)]">
+                    Link bản ghi xem lại buổi học
+                  </p>
+                  {recordingUrlInput && activeRole === 'student' && (
+                    <a
+                      href={recordingUrlInput}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 text-[var(--accent-text)] hover:underline"
+                    >
+                      <span>Mở bản ghi buổi học</span>
+                      <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                    </a>
+                  )}
+                  {!recordingUrlInput && activeRole === 'student' && (
+                    <p className="text-[11px] text-[var(--text-secondary)]">
+                      Giáo viên sẽ gắn link xem lại sau buổi học nếu buổi học được ghi hình.
+                    </p>
+                  )}
+                  {activeRole === 'teacher' && liveSession && (
+                    <div className="space-y-1.5">
+                      <input
+                        type="url"
+                        value={recordingUrlInput}
+                        onChange={(e) => setRecordingUrlInput(e.target.value)}
+                        placeholder="https://drive.google.com/... hoặc link bản ghi video"
+                        className="cr-field w-full"
+                      />
+                      <div className="flex gap-1.5">
+                        <input
+                          type="text"
+                          value={recordingNoteInput}
+                          onChange={(e) => setRecordingNoteInput(e.target.value)}
+                          placeholder="Ghi chú mốc thời gian cần xem lại (tuỳ chọn)"
+                          className="cr-field flex-1"
+                        />
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          disabled={savingMediaMeta}
+                          onClick={async () => {
+                            setSavingMediaMeta(true);
+                            const res = await apiJson<ApiSessionDto>(
+                              `/api/v1/sessions/${liveSession.id}/recording`,
+                              {
+                                method: 'PATCH',
+                                body: JSON.stringify({
+                                  recordingUrl: recordingUrlInput.trim(),
+                                  recordingNote: recordingNoteInput.trim() || undefined,
+                                }),
+                              },
+                            );
+                            setSavingMediaMeta(false);
+                            if (res.ok) {
+                              pushToast({
+                                tone: 'success',
+                                title: 'Đã lưu link bản ghi buổi học',
+                                description: 'Học viên có thể xem lại ngay trong Lịch sử buổi học.',
+                              });
+                            } else {
+                              pushToast({ tone: 'danger', title: 'Không lưu được bản ghi', description: res.message });
+                            }
+                          }}
+                        >
+                          Lưu link
+                        </Button>
+                      </div>
+                    </div>
                   )}
                 </div>
               </div>
@@ -1426,27 +1696,43 @@ export default function ClassroomPage() {
 
             {activeTab === 'chat' && (
               <div className="flex flex-col h-full min-h-[260px] justify-between gap-3">
-                <div className="flex-1 min-h-0 space-y-2.5 overflow-y-auto pr-1">
-                  {messages.map((m) => (
-                    <div key={m.id} className="p-2.5 rounded-xl bg-[#1A1D27] border border-white/10 text-xs">
-                      <div className="flex items-center justify-between text-xs text-white/50">
-                        <span className="font-semibold text-emerald-400">{m.sender}</span>
-                        <span className="font-mono text-white/40">{m.time}</span>
-                      </div>
-                      <p className="mt-1 text-white/90">{m.text}</p>
+                <div className="flex-1 min-h-0 overflow-y-auto pr-1">
+                  {messages.length === 0 ? (
+                    <div className="cr-empty">
+                      <p className="cr-empty-title">Chưa có tin nhắn</p>
+                      <p>Nhắn tin nhanh với {activeRole === 'student' ? activeTeacherName : activeStudentName} trong buổi học.</p>
                     </div>
-                  ))}
+                  ) : (
+                    <div className="cr-note-list">
+                      {messages.map((m) => (
+                        <div key={m.id} className="cr-note-row text-xs">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-semibold text-[var(--accent-text)]">
+                              {m.sender}
+                            </span>
+                            <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                              {m.time}
+                            </span>
+                          </div>
+                          <p className="text-[var(--text-primary)] leading-relaxed">{m.text}</p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   {partnerTypingTarget === 'chat' && (
-                    <p className="text-[11px] font-mono text-emerald-400 px-1">
-                      💬 {partnerTypingName} đang nhập tin nhắn...
+                    <p className="text-[11px] font-mono text-[var(--accent-text)] py-1.5">
+                      {partnerTypingName} đang nhập tin nhắn...
                     </p>
                   )}
                   <div ref={chatEndRef} />
                 </div>
 
-                <form onSubmit={handleSendChat} className="flex gap-2 pt-2 border-t border-white/10">
+                <form
+                  onSubmit={handleSendChat}
+                  className="flex gap-2 pt-3 border-t border-[var(--border)] shrink-0"
+                >
                   <div className="relative flex-1">
-                    <MessageSquare className="h-3.5 w-3.5 text-white/40 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <MessageSquare className="h-3.5 w-3.5 text-[var(--text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
                       value={chatInput}
@@ -1462,7 +1748,7 @@ export default function ClassroomPage() {
                       }}
                       placeholder="Nhắn tin trong lớp học..."
                       aria-label="Tin nhắn lớp học"
-                      className="w-full h-9 pl-8 pr-2.5 rounded-xl bg-[#0E1017] border border-white/15 text-xs text-white placeholder-white/40"
+                      className="cr-field !pl-8"
                     />
                   </div>
                   <Button type="submit" variant="primary" size="sm" aria-label="Gửi tin nhắn">
@@ -1475,35 +1761,30 @@ export default function ClassroomPage() {
           </div>
         </aside>
       </div>
-      <footer className="classroom-child-controls" aria-label="Điều khiển lớp học">
-        <button type="button" aria-pressed={micOn} onClick={() => { const next = !micOn; setMicOn(next); emitMediaState(next, camOn, false); }}><span className="control-orb"><Mic aria-hidden="true" /></span><span>Micro {micOn ? 'bật' : 'tắt'}</span></button>
-        <button type="button" aria-pressed={camOn} onClick={() => { const next = !camOn; setCamOn(next); emitMediaState(micOn, next, false); }}><span className="control-orb"><Video aria-hidden="true" /></span><span>Camera {camOn ? 'bật' : 'tắt'}</span></button>
-        <button type="button" className="hand-toggle" aria-pressed={handRaised} onClick={handleToggleHand}><span className="control-orb"><Hand aria-hidden="true" /></span><span>{handRaised ? 'Hạ tay' : 'Giơ tay'}</span></button>
-      </footer>
 
       {/* CONFIRMATION MODAL: LEAVE ROOM */}
       {showLeaveConfirmModal && (
-        <div
-          className="fixed inset-0 z-50 bg-[#1F2A44]/45 flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-        >
-          <div className="w-full max-w-md rounded-[28px] bg-white border-2 border-[#EFE3CC] text-[#1F2A44] p-6 shadow-[0_20px_60px_rgba(31,42,68,0.3)] space-y-4">
+        <div className="cr-modal-backdrop" role="dialog" aria-modal="true">
+          <div className="cr-modal">
             <div className="flex items-center gap-3">
-              <div className="h-12 w-12 rounded-2xl bg-[#FFF1C2] text-[#B07A00] flex items-center justify-center shrink-0">
-                <AlertTriangle className="h-6 w-6" />
+              <div className="h-10 w-10 rounded-[8px] bg-[var(--status-proposed-bg)] border border-[var(--status-proposed-border)] text-[var(--status-proposed-text)] flex items-center justify-center shrink-0">
+                <AlertTriangle className="h-5 w-5" />
               </div>
               <div>
-                <h3 className="text-[22px] font-extrabold text-[#1F2A44]">Xác nhận rời phòng học?</h3>
-                <p className="text-sm font-bold text-[#55607A]">Lớp học 1-1 vẫn đang trong thời lượng diễn ra</p>
+                <h3 className="text-base font-semibold text-[var(--text-primary)]">
+                  Xác nhận rời phòng học?
+                </h3>
+                <p className="text-xs text-[var(--text-secondary)]">
+                  Lớp học 1-1 vẫn đang trong thời lượng diễn ra
+                </p>
               </div>
             </div>
 
-            <p className="text-base font-bold text-[#55607A] leading-relaxed">
-              Bạn có chắc chắn muốn rời khỏi phòng học? Bạn có thể quay lại phòng học bất kỳ lúc nào qua lịch học cá nhân khi buổi học chưa kết thúc.
+            <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+              Bạn có chắc chắn muốn rời khỏi phòng học? Bạn có thể quay lại phòng bất kỳ lúc nào qua lịch học cá nhân khi buổi học chưa kết thúc.
             </p>
 
-            <div className="flex items-center justify-end gap-2.5 pt-3 border-t-2 border-[#F3EADA]">
+            <div className="flex items-center justify-end gap-2 pt-3 border-t border-[var(--border)]">
               <Button
                 variant="secondary"
                 size="sm"
@@ -1529,27 +1810,31 @@ export default function ClassroomPage() {
 
       {/* CONFIRMATION MODAL: END LIVE SESSION */}
       {showEndConfirmModal && (
-        <div
-          className="fixed inset-0 z-50 bg-[#1F2A44]/45 flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-        >
-          <div className="w-full max-w-md rounded-[28px] bg-white border-2 border-[#EFE3CC] text-[#1F2A44] p-6 shadow-[0_20px_60px_rgba(31,42,68,0.3)] space-y-4">
+        <div className="cr-modal-backdrop" role="dialog" aria-modal="true">
+          <div className="cr-modal">
             <div className="flex items-center gap-3">
-              <div className="h-12 w-12 rounded-2xl bg-[#E3ECFF] text-[#2A62E0] flex items-center justify-center shrink-0">
-                <CheckCircle2 className="h-6 w-6" />
+              <div className="h-10 w-10 rounded-[8px] bg-[var(--primary-subtle)] border border-[var(--accent-border)] text-[var(--accent-text)] flex items-center justify-center shrink-0">
+                <CheckCircle2 className="h-5 w-5" />
               </div>
               <div>
-                <h3 className="text-[22px] font-extrabold text-[#1F2A44]">Xác nhận kết thúc buổi học?</h3>
-                <p className="text-sm font-bold text-[#55607A]">Hoàn tất buổi học &amp; Đánh giá 7 kỹ năng</p>
+                <h3 className="text-base font-semibold text-[var(--text-primary)]">
+                  Xác nhận kết thúc buổi học?
+                </h3>
+                <p className="text-xs text-[var(--text-secondary)]">
+                  Hoàn tất buổi học &amp; Đánh giá 7 kỹ năng
+                </p>
               </div>
             </div>
 
-            <p className="text-base font-bold text-[#55607A] leading-relaxed">
-              Thời lượng buổi học sẽ được chốt trên sổ cái hệ thống. Bạn sẽ được chuyển trực tiếp sang bảng <strong>Đánh giá học viên &amp; Cập nhật tiến độ 7 kỹ năng</strong>.
+            <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+              Thời lượng buổi học sẽ được chốt trên sổ cái hệ thống. Bạn sẽ được chuyển trực tiếp sang bảng{' '}
+              <strong className="text-[var(--text-primary)]">
+                Đánh giá học viên &amp; Cập nhật tiến độ 7 kỹ năng
+              </strong>
+              .
             </p>
 
-            <div className="flex items-center justify-end gap-2.5 pt-3 border-t-2 border-[#F3EADA]">
+            <div className="flex items-center justify-end gap-2 pt-3 border-t border-[var(--border)]">
               <Button
                 variant="secondary"
                 size="sm"

@@ -438,4 +438,75 @@ describe('Practice module — SRS Flashcards, Session Vocab Sync, Dictation/Shad
     expect(response.status).toBe(400);
     expect(await PracticeMediaLesson.countDocuments()).toBe(beforeCount);
   });
+
+  it('bulk-imports custom vocabulary cards with deduplication, dueVocabCount tracking, and IDOR checks', async () => {
+    const systemDeck = await VocabDeck.create({
+      slug: 'sys-ielts-bulk-test',
+      title: 'System Deck',
+      titleVi: 'Bộ hệ thống',
+      description: 'System deck',
+      category: 'ielts',
+      cefrLevel: 'B2',
+      goalType: 'ielts',
+      isSystem: true,
+      cardsCount: 0,
+    });
+
+    const emptyRes = await request(app)
+      .post('/api/v1/practice/cards/bulk')
+      .set('Authorization', `Bearer ${studentToken}`)
+      .send({ cards: [] });
+    expect(emptyRes.status).toBe(400);
+
+    const sysForbidRes = await request(app)
+      .post('/api/v1/practice/cards/bulk')
+      .set('Authorization', `Bearer ${studentToken}`)
+      .send({
+        deckId: String(systemDeck._id),
+        cards: [{ term: 'mitigate', meaningVi: 'giảm thiểu' }],
+      });
+    expect(sysForbidRes.status).toBe(403);
+
+    const bulkRes = await request(app)
+      .post('/api/v1/practice/cards/bulk')
+      .set('Authorization', `Bearer ${studentToken}`)
+      .send({
+        cards: [
+          {
+            term: 'mitigate',
+            meaningVi: 'giảm thiểu',
+            ipa: '/ˈmɪt.ɪ.ɡeɪt/',
+            exampleEn: 'Metro lines mitigate urban congestion.',
+          },
+          {
+            term: 'MITIGATE',
+            meaningVi: 'bản trùng',
+          },
+          {
+            term: 'sustainable',
+            meaningVi: 'bền vững',
+          },
+        ],
+      });
+    expect(bulkRes.status).toBe(201);
+    expect(bulkRes.body.data.savedCount).toBe(2);
+    expect(bulkRes.body.data.totalCards).toBe(2);
+
+    const personalDeckId = bulkRes.body.data.deckId as string;
+
+    const otherStudentRes = await request(app)
+      .post('/api/v1/practice/cards/bulk')
+      .set('Authorization', `Bearer ${otherStudentToken}`)
+      .send({
+        deckId: personalDeckId,
+        cards: [{ term: 'intrude', meaningVi: 'xâm nhập' }],
+      });
+    expect(otherStudentRes.status).toBe(403);
+
+    const statsRes = await request(app)
+      .get('/api/v1/practice/stats')
+      .set('Authorization', `Bearer ${studentToken}`);
+    expect(statsRes.status).toBe(200);
+    expect(statsRes.body.data.dueVocabCount).toBe(2);
+  });
 });

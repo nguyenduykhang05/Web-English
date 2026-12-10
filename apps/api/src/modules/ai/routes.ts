@@ -2,8 +2,10 @@ import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { requireAuth, requireRole } from '../../middleware/auth.js';
 import {
+  aiStatusController,
   decideAiProposalController,
   exerciseGenController,
+  generatePlacementExamController,
   listAiLogsController,
   matchingExplainController,
   pathProposalController,
@@ -28,11 +30,13 @@ const aiLimiter = rateLimit({
 
 router.use(aiLimiter);
 
+router.get('/status', requireAuth, aiStatusController);
 router.get('/logs', requireAuth, listAiLogsController);
 router.post('/logs/:id/decision', requireAuth, decideAiProposalController);
 router.post('/writing-assessment', requireAuth, writingAssessmentController);
 router.post('/speaking-assessment', requireAuth, speakingAssessmentController);
 router.post('/placement-explanation', requireAuth, placementExplanationController);
+router.post('/generate-placement-exam', requireAuth, generatePlacementExamController);
 router.post('/path-proposal', requireAuth, pathProposalController);
 router.post('/exercise-generation', requireAuth, requireRole('teacher', 'admin'), exerciseGenController);
 router.post('/session-summary', requireAuth, sessionSummaryController);

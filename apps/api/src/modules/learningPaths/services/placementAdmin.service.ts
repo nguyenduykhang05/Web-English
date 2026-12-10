@@ -244,7 +244,40 @@ export async function confirmPlacementSubmission(
 
   emitToUser(studentUser.id, 'placement:submitted', { submissionId: String(submission._id) });
 
-  return PlacementSubmission.findById(submission._id).lean();
+  const saved = await PlacementSubmission.findById(submission._id).lean();
+  const autoScorePercent =
+    autoScore.totalQuestions > 0
+      ? Math.round((autoScore.correctCount / autoScore.totalQuestions) * 100)
+      : 0;
+  const strengths: string[] = [];
+  const weaknesses: string[] = [];
+  if (autoScorePercent >= 70) {
+    strengths.push(`Nền tảng đọc hiểu & ngữ pháp tốt (${autoScore.correctCount}/${autoScore.totalQuestions} câu đúng)`);
+  } else if (autoScorePercent >= 45) {
+    strengths.push('Nắm được các cấu trúc câu cơ bản thông dụng');
+    weaknesses.push('Cần củng cố ngữ pháp nâng cao và vốn từ vựng theo chủ đề');
+  } else {
+    strengths.push('Đã hoàn thành đủ bài kiểm tra đánh giá đầu vào');
+    weaknesses.push('Cần xây dựng lại nền tảng ngữ pháp & từ vựng từ gốc');
+  }
+  weaknesses.push('Kỹ năng Nói & Phát âm cần đánh giá trực tiếp trong buổi học thử 1-1');
+
+  const recommendedSessions = autoScorePercent >= 70 ? 12 : autoScorePercent >= 45 ? 18 : 24;
+  return {
+    ...(saved ?? {}),
+    instantDiagnostic: {
+      autoScorePercent,
+      correctCount: autoScore.correctCount,
+      totalQuestions: autoScore.totalQuestions,
+      estimatedCefr: autoScore.cefr,
+      estimatedBand: autoScore.band,
+      strengths,
+      weaknesses,
+      recommendedTrack: input.targetGoal ?? test.targetGoal ?? 'ielts',
+      recommendedSessions,
+      aiNote: `Kết quả sơ bộ đạt ${autoScorePercent}% (${autoScore.correctCount}/${autoScore.totalQuestions} câu đúng, ước tính CEFR ${autoScore.cefr}). Bạn nên đặt 1 buổi học thử 1-1 để giảng viên kiểm tra thêm Nói & Phát âm và chốt lộ trình ${recommendedSessions} buổi.`,
+    },
+  };
 }
 
 export async function listPlacementSubmissions(

@@ -8,6 +8,10 @@ import {
   Headphones,
   HelpCircle,
   Layers,
+  Lock,
+  Maximize2,
+  Minimize2,
+  NotebookPen,
   Play,
   Plus,
   RefreshCw,
@@ -16,6 +20,8 @@ import {
   Sparkles,
   Square,
   Star,
+  Upload,
+  Video,
   Volume2,
 } from 'lucide-react';
 import {
@@ -24,10 +30,18 @@ import {
   type ApiVocabCardDto,
   type ApiVocabDeckDto,
 } from '@/lib/apiClient';
-import { playPronunciation, type SrsRatingKey } from '@/lib/practiceHelpers';
+import {
+  buildYouGlishUrl,
+  isRecallExactMatch,
+  maskTermInExample,
+  parseBulkVocabLines,
+  playPronunciation,
+  type SrsRatingKey,
+} from '@/lib/practiceHelpers';
 import { cn } from '@/lib/utils';
 
 import { useUIStore } from '@/stores/useUIStore';
+import { StudyScratchpad } from '@/components/practice/StudyScratchpad';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
@@ -59,11 +73,201 @@ export interface VocabPracticePageProps {
   embedded?: boolean;
 }
 
+interface ActiveRecallBackProps {
+  card: ApiVocabCardDto;
+  lang: 'vi' | 'en';
+  showExampleDetails: boolean;
+  showFullExample: boolean;
+  onToggleFullExample: () => void;
+  recallInput: string;
+  onRecallChange: (value: string) => void;
+  recallChecked: boolean;
+  onRecallCheck: () => void;
+}
+
+function ActiveRecallBack({
+  card,
+  lang,
+  showExampleDetails,
+  showFullExample,
+  onToggleFullExample,
+  recallInput,
+  onRecallChange,
+  recallChecked,
+  onRecallCheck,
+}: ActiveRecallBackProps) {
+  const exact = isRecallExactMatch(card.term, recallInput);
+  const maskedExample = card.exampleEn ? maskTermInExample(card.exampleEn, card.term) : '';
+  const hasBlank = Boolean(card.exampleEn && maskedExample !== card.exampleEn);
+
+  const normalizedTarget = card.term.trim().toLowerCase();
+  const normalizedTyped = recallInput.trim().toLowerCase();
+  let matchedPrefix = 0;
+  for (let i = 0; i < Math.min(normalizedTarget.length, normalizedTyped.length); i += 1) {
+    if (normalizedTarget[i] === normalizedTyped[i]) matchedPrefix += 1;
+    else break;
+  }
+
+  return (
+    <div
+      className="relative z-10 py-3 space-y-3 text-center"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <div className="space-y-1">
+        <p lang="en" className="text-lg font-extrabold text-accent tracking-tight">
+          {card.term}
+        </p>
+        {card.ipa && <p className="font-mono text-xs text-ink-muted">{card.ipa}</p>}
+        <p className="text-xl font-bold text-ink">{card.meaningVi}</p>
+      </div>
+
+      {showExampleDetails && card.definitionEn && (
+        <p className="text-xs text-ink-secondary">{card.definitionEn}</p>
+      )}
+
+      {showExampleDetails && card.exampleEn && (
+        <div className="p-3 rounded-[var(--radius-md)] bg-surface border border-hairline text-xs text-ink-secondary space-y-1.5">
+          <p className="italic">
+            “{showFullExample || !hasBlank ? card.exampleEn : maskedExample}”
+          </p>
+          {hasBlank && (
+            <button
+              type="button"
+              onClick={onToggleFullExample}
+              className="text-[11px] font-semibold text-accent hover:underline cursor-pointer"
+            >
+              {showFullExample
+                ? lang === 'vi'
+                  ? 'Ẩn từ khóa trong ví dụ'
+                  : 'Mask keyword'
+                : lang === 'vi'
+                  ? 'Hiện đủ câu ví dụ'
+                  : 'Reveal full sentence'}
+            </button>
+          )}
+        </div>
+      )}
+
+      {showExampleDetails && card.contextNote && (
+        <p className="text-xs text-accent font-medium">Ghi chú 1-1: {card.contextNote}</p>
+      )}
+
+      <div className="pt-1 max-w-md mx-auto space-y-1.5 text-left">
+        <div className="flex items-center gap-2">
+          <input
+            type="text"
+            value={recallInput}
+            onChange={(e) => onRecallChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                onRecallCheck();
+                if (isRecallExactMatch(card.term, recallInput)) {
+                  playPronunciation(card.term, card.audioUrl);
+                }
+              }
+            }}
+            placeholder={
+              lang === 'vi'
+                ? 'Gõ lại từ tiếng Anh rồi nhấn Enter...'
+                : 'Type the English term and press Enter...'
+            }
+            aria-label={lang === 'vi' ? 'Gõ lại từ tiếng Anh' : 'Type English term'}
+            className={cn(
+              'flex-1 px-3 py-1.5 rounded-[var(--radius-sm)] border bg-surface font-mono text-xs text-ink',
+              recallChecked
+                ? exact
+                  ? 'border-emerald-500 ring-1 ring-emerald-500/30'
+                  : 'border-amber-500'
+                : 'border-hairline',
+            )}
+          />
+          <Button type="button" variant="secondary" size="sm" onClick={onRecallCheck}>
+            {lang === 'vi' ? 'Kiểm tra' : 'Check'}
+          </Button>
+        </div>
+        {(recallInput.trim().length > 0 || recallChecked) && (
+          <p
+            className={cn(
+              'text-[11px] font-mono',
+              exact ? 'text-emerald-600 font-semibold' : 'text-ink-muted',
+            )}
+          >
+            {exact
+              ? lang === 'vi'
+                ? '✓ Chính xác!'
+                : '✓ Exact match!'
+              : lang === 'vi'
+                ? `Khớp ${matchedPrefix}/${normalizedTarget.length} ký tự đầu`
+                : `Matched ${matchedPrefix}/${normalizedTarget.length} leading characters`}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+interface FlipLockedSrsBarProps {
+  card: ApiVocabCardDto;
+  isFlipped: boolean;
+  savingReview: boolean;
+  lang: 'vi' | 'en';
+  onRate: (rating: SrsRatingKey) => void;
+}
+
+function FlipLockedSrsBar({
+  card,
+  isFlipped,
+  savingReview,
+  lang,
+  onRate,
+}: FlipLockedSrsBarProps) {
+  const buttons = [
+    { key: 'again', shortcut: '1', label: 'Quên', hint: card.intervalPreviews.again, tone: 'danger' },
+    { key: 'hard', shortcut: '2', label: 'Khó', hint: card.intervalPreviews.hard, tone: 'secondary' },
+    { key: 'good', shortcut: '3', label: 'Được', hint: card.intervalPreviews.good, tone: 'accent' },
+    { key: 'easy', shortcut: '4', label: 'Dễ', hint: card.intervalPreviews.easy, tone: 'primary' },
+  ] as const;
+
+  return (
+    <div className="space-y-2">
+      {!isFlipped && (
+        <p className="flex items-center justify-center gap-1.5 text-xs text-ink-muted">
+          <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>
+            {lang === 'vi'
+              ? 'Lật thẻ (Space) để mở khóa đánh giá SRS'
+              : 'Flip card (Space) to unlock SRS rating'}
+          </span>
+        </p>
+      )}
+      <div className={cn('grid grid-cols-2 sm:grid-cols-4 gap-2', !isFlipped && 'opacity-55')}>
+        {buttons.map((btn) => (
+          <Button
+            key={btn.key}
+            type="button"
+            variant={btn.tone}
+            size="sm"
+            className="flex-col h-auto py-2.5 gap-0.5"
+            onClick={() => onRate(btn.key)}
+            disabled={!isFlipped || savingReview}
+          >
+            <span className="font-bold">
+              [{btn.shortcut}] {btn.label}
+            </span>
+            <span className="font-mono text-[11px] opacity-85">{btn.hint}</span>
+          </Button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export default function VocabPracticePage({
   defaultCategory = 'all',
   embedded = false,
 }: VocabPracticePageProps = {}) {
-  const { pushToast, lang } = useUIStore();
+  const { pushToast, lang, zenMode, toggleZenMode } = useUIStore();
 
   const [category, setCategory] = useState<CategoryFilter>(defaultCategory);
   const [decks, setDecks] = useState<ApiVocabDeckDto[]>([]);
@@ -86,6 +290,11 @@ export default function VocabPracticePage({
   const [starredOnly, setStarredOnly] = useState(false);
   const [minimalMode, setMinimalMode] = useState(true);
   const [autoplay, setAutoplay] = useState(false);
+  const [cardDirection, setCardDirection] = useState<'en_vi' | 'vi_en'>('en_vi');
+  const [recallInput, setRecallInput] = useState('');
+  const [recallChecked, setRecallChecked] = useState(false);
+  const [showFullExample, setShowFullExample] = useState(false);
+  const [scratchpadOpen, setScratchpadOpen] = useState(false);
 
   // SRS states
   const [srsIdx, setSrsIdx] = useState(0);
@@ -116,10 +325,13 @@ export default function VocabPracticePage({
 
   // Custom Card Modal
   const [addModalOpen, setAddModalOpen] = useState(false);
+  const [addModalTab, setAddModalTab] = useState<'single' | 'bulk'>('single');
   const [newTerm, setNewTerm] = useState('');
   const [newIpa, setNewIpa] = useState('');
   const [newMeaning, setNewMeaning] = useState('');
   const [newExample, setNewExample] = useState('');
+  const [bulkText, setBulkText] = useState('');
+  const [bulkImporting, setBulkImporting] = useState(false);
 
   const loadDecks = useCallback(async () => {
     const res = await apiJson<ApiVocabDeckDto[]>('/api/v1/practice/decks');
@@ -171,6 +383,9 @@ export default function VocabPracticePage({
     void loadDeckCards(selectedDeckId);
     setCardIdx(0);
     setFlipped(false);
+    setRecallInput('');
+    setRecallChecked(false);
+    setShowFullExample(false);
     setSrsIdx(0);
     setSrsFlipped(false);
     setSrsCompletedCount(0);
@@ -214,28 +429,175 @@ export default function VocabPracticePage({
   }, [cards, starredOnly]);
 
   const currentFlashcard = studyCards[cardIdx % Math.max(1, studyCards.length)];
+  const srsDueCards = useMemo(() => cards.filter((c) => c.isDue), [cards]);
+  const currentSrsCard = srsDueCards[srsIdx];
+  const parsedBulk = useMemo(() => parseBulkVocabLines(bulkText), [bulkText]);
 
-  // Keyboard shortcuts for Flashcard mode (Space = flip, Arrows = prev/next)
   useEffect(() => {
-    if (mode !== 'flashcard' || addModalOpen || typeof window === 'undefined') return;
+    setRecallInput('');
+    setRecallChecked(false);
+    setShowFullExample(false);
+  }, [cardIdx, srsIdx, mode, selectedDeckId, cardDirection]);
+
+  const submitCardSrsRating = useCallback(
+    async (card: ApiVocabCardDto, rating: SrsRatingKey, advance: () => void) => {
+      if (savingReview) return;
+      setSavingReview(true);
+      const res = await apiJson<{
+        nextLabelVi: string;
+        intervalDays: number;
+        repetitions: number;
+        dueAt: string;
+      }>('/api/v1/practice/srs/review', {
+        method: 'POST',
+        body: JSON.stringify({ cardId: card.id, rating }),
+      });
+      setSavingReview(false);
+      if (!res.ok) {
+        pushToast({ tone: 'danger', title: 'Chưa lưu được lượt ôn', description: res.message });
+        return;
+      }
+      setCards((current) =>
+        current.map((item) =>
+          item.id === card.id
+            ? {
+                ...item,
+                intervalDays: res.data.intervalDays,
+                repetitions: res.data.repetitions,
+                dueAt: res.data.dueAt,
+                isDue: Date.parse(res.data.dueAt) <= Date.now(),
+              }
+            : item,
+        ),
+      );
+      advance();
+      pushToast({
+        tone: 'success',
+        title: `Đã lưu lượt ôn "${card.term}": ${res.data.nextLabelVi}`,
+      });
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('practice-srs-updated'));
+      }
+      await loadDecks();
+    },
+    [savingReview, pushToast, loadDecks],
+  );
+
+  // Unified keyboard shortcuts for Flashcard and SRS modes
+  useEffect(() => {
+    if (
+      (mode !== 'flashcard' && mode !== 'srs') ||
+      addModalOpen ||
+      scratchpadOpen ||
+      typeof window === 'undefined'
+    ) {
+      return;
+    }
+    const activeCard = mode === 'flashcard' ? currentFlashcard : currentSrsCard;
+    const isFlippedNow = mode === 'flashcard' ? flipped : srsFlipped;
+
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      if (target?.closest('input, textarea, select, button, a, summary, [contenteditable="true"]'))
-        return;
-      if (e.code === 'Space') {
+      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      const onInteractive = Boolean(target?.closest('button, a, summary'));
+
+      if (e.code === 'Space' && !onInteractive && activeCard) {
         e.preventDefault();
-        setFlipped((f) => !f);
-      } else if (e.code === 'ArrowRight' && studyCards.length > 0) {
+        if (mode === 'flashcard') {
+          setFlipped((f) => {
+            const next = !f;
+            if (!next) {
+              setRecallInput('');
+              setRecallChecked(false);
+            }
+            return next;
+          });
+        } else {
+          setSrsFlipped((f) => {
+            const next = !f;
+            if (next) playPronunciation(activeCard.term, activeCard.audioUrl);
+            else {
+              setRecallInput('');
+              setRecallChecked(false);
+            }
+            return next;
+          });
+        }
+      } else if (e.code === 'KeyA' && activeCard) {
+        e.preventDefault();
+        playPronunciation(activeCard.term, activeCard.audioUrl);
+      } else if (
+        mode === 'flashcard' &&
+        e.code === 'ArrowRight' &&
+        studyCards.length > 0
+      ) {
         setCardIdx((i) => (i + 1) % studyCards.length);
         setFlipped(false);
-      } else if (e.code === 'ArrowLeft' && studyCards.length > 0) {
+      } else if (
+        mode === 'flashcard' &&
+        e.code === 'ArrowLeft' &&
+        studyCards.length > 0
+      ) {
         setCardIdx((i) => Math.max(0, i - 1));
         setFlipped(false);
+      } else if (e.code === 'KeyZ' && !embedded) {
+        e.preventDefault();
+        toggleZenMode();
+      } else if (e.code === 'KeyN') {
+        e.preventDefault();
+        setScratchpadOpen((o) => !o);
+      } else if (
+        activeCard &&
+        isFlippedNow &&
+        !savingReview &&
+        (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3' || e.code === 'Digit4')
+      ) {
+        e.preventDefault();
+        const ratingMap: Record<string, SrsRatingKey> = {
+          Digit1: 'again',
+          Digit2: 'hard',
+          Digit3: 'good',
+          Digit4: 'easy',
+        };
+        const rating = ratingMap[e.code];
+        if (!rating) return;
+        if (mode === 'flashcard') {
+          void submitCardSrsRating(activeCard, rating, () => {
+            setFlipped(false);
+            if (studyCards.length > 0) {
+              setCardIdx((i) => (i + 1) % studyCards.length);
+            }
+          });
+        } else {
+          void submitCardSrsRating(activeCard, rating, () => {
+            setSrsFlipped(false);
+            setSrsCompletedCount((count) => count + 1);
+            setSrsIdx((index) =>
+              rating === 'again'
+                ? (index + 1) % Math.max(1, srsDueCards.length)
+                : Math.min(index, Math.max(0, srsDueCards.length - 2)),
+            );
+          });
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [mode, studyCards.length, addModalOpen]);
+  }, [
+    mode,
+    addModalOpen,
+    scratchpadOpen,
+    currentFlashcard,
+    currentSrsCard,
+    flipped,
+    srsFlipped,
+    studyCards.length,
+    srsDueCards.length,
+    embedded,
+    toggleZenMode,
+    savingReview,
+    submitCardSrsRating,
+  ]);
 
   // Hands-free Autoplay in Flashcard mode
   useEffect(() => {
@@ -282,6 +644,9 @@ export default function VocabPracticePage({
           title: `Đã đồng bộ ${res.data.syncedCount} mục từ vựng từ buổi học 1-1`,
           description: `Bộ thẻ cá nhân hiện có ${res.data.totalCards} thẻ sẵn sàng ôn SRS.`,
         });
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new Event('practice-srs-updated'));
+        }
       } else {
         pushToast({ tone: 'danger', title: 'Đồng bộ thất bại', description: res.message });
       }
@@ -316,51 +681,53 @@ export default function VocabPracticePage({
     );
   };
 
-  const srsDueCards = useMemo(() => cards.filter((c) => c.isDue), [cards]);
-  const currentSrsCard = srsDueCards[srsIdx];
-
   const handleSrsRate = async (rating: SrsRatingKey) => {
-    if (!currentSrsCard || savingReview) return;
-    setSavingReview(true);
-    const res = await apiJson<{
-      nextLabelVi: string;
-      intervalDays: number;
-      repetitions: number;
-      dueAt: string;
-    }>('/api/v1/practice/srs/review', {
-      method: 'POST',
-      body: JSON.stringify({ cardId: currentSrsCard.id, rating }),
+    if (!currentSrsCard || !srsFlipped) return;
+    await submitCardSrsRating(currentSrsCard, rating, () => {
+      setSrsFlipped(false);
+      setSrsCompletedCount((count) => count + 1);
+      setSrsIdx((index) =>
+        rating === 'again'
+          ? (index + 1) % Math.max(1, srsDueCards.length)
+          : Math.min(index, Math.max(0, srsDueCards.length - 2)),
+      );
     });
-    setSavingReview(false);
+  };
+
+  const handleBulkImportCards = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!parsedBulk.cards.length || bulkImporting) return;
+    setBulkImporting(true);
+    const res = await apiJson<{ deckId: string; savedCount: number; totalCards: number }>(
+      '/api/v1/practice/cards/bulk',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          deckId:
+            activeDeck && !activeDeck.isSystem ? activeDeck.id : undefined,
+          cards: parsedBulk.cards,
+        }),
+      },
+    );
+    setBulkImporting(false);
     if (!res.ok) {
-      pushToast({ tone: 'danger', title: 'Chưa lưu được lượt ôn', description: res.message });
+      pushToast({ tone: 'danger', title: 'Chưa thể nhập danh sách thẻ', description: res.message });
       return;
     }
-    setCards((current) =>
-      current.map((card) =>
-        card.id === currentSrsCard.id
-          ? {
-              ...card,
-              intervalDays: res.data.intervalDays,
-              repetitions: res.data.repetitions,
-              dueAt: res.data.dueAt,
-              isDue: Date.parse(res.data.dueAt) <= Date.now(),
-            }
-          : card,
-      ),
-    );
-    setSrsFlipped(false);
-    setSrsCompletedCount((count) => count + 1);
-    setSrsIdx((index) =>
-      rating === 'again'
-        ? (index + 1) % Math.max(1, srsDueCards.length)
-        : Math.min(index, Math.max(0, srsDueCards.length - 2)),
-    );
+    await loadDecks();
+    setCategory('session_notes');
+    setSelectedDeckId(res.data.deckId);
+    await loadDeckCards(res.data.deckId);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('practice-srs-updated'));
+    }
     pushToast({
       tone: 'success',
-      title: `Đã lưu lượt ôn "${currentSrsCard.term}": ${res.data.nextLabelVi}`,
+      title: `Đã nhập ${res.data.savedCount} thẻ vào bộ cá nhân`,
+      description: `Tổng số thẻ trong bộ: ${res.data.totalCards}`,
     });
-    await loadDecks();
+    setBulkText('');
+    setAddModalOpen(false);
   };
 
   const handleCreateCustomCard = async (event: FormEvent) => {
@@ -385,6 +752,9 @@ export default function VocabPracticePage({
     setCategory('session_notes');
     setSelectedDeckId(res.data.deckId);
     await loadDeckCards(res.data.deckId);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('practice-srs-updated'));
+    }
     pushToast({ tone: 'success', title: `Đã thêm thẻ "${newTerm.trim()}" vào bộ cá nhân` });
     setNewTerm('');
     setNewIpa('');
@@ -490,24 +860,58 @@ export default function VocabPracticePage({
               </p>
             </div>
 
-            <label className="study-select">
-              {lang === 'vi' ? 'Cách ôn' : 'Practice mode'}
-              <select value={mode} onChange={(event) => setMode(event.target.value as StudyMode)}>
-                {MODE_TABS.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {lang === 'vi'
-                      ? item.label
-                      : {
-                          flashcard: 'Flip cards',
-                          srs: 'Review due words',
-                          quiz: 'Quiz',
-                          match: 'Match pairs',
-                          listening: 'Listen to words',
-                        }[item.id]}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="study-select">
+                {lang === 'vi' ? 'Cách ôn' : 'Practice mode'}
+                <select value={mode} onChange={(event) => setMode(event.target.value as StudyMode)}>
+                  {MODE_TABS.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.id === 'srs'
+                        ? lang === 'vi'
+                          ? `${item.label} (${srsDueCards.length})`
+                          : `Review due words (${srsDueCards.length})`
+                        : lang === 'vi'
+                          ? item.label
+                          : {
+                              flashcard: 'Flip cards',
+                              srs: 'Review due words',
+                              quiz: 'Quiz',
+                              match: 'Match pairs',
+                              listening: 'Listen to words',
+                            }[item.id]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <Button
+                type="button"
+                variant={scratchpadOpen ? 'accent' : 'secondary'}
+                size="sm"
+                onClick={() => setScratchpadOpen((o) => !o)}
+                title={lang === 'vi' ? 'Mở sổ tay ghi chú (N)' : 'Open scratchpad (N)'}
+              >
+                <NotebookPen className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{lang === 'vi' ? 'Sổ tay' : 'Notes'}</span>
+              </Button>
+
+              {!embedded && (
+                <Button
+                  type="button"
+                  variant={zenMode ? 'primary' : 'secondary'}
+                  size="sm"
+                  onClick={toggleZenMode}
+                  title={lang === 'vi' ? 'Chế độ tập trung Zen (Z)' : 'Zen mode (Z)'}
+                >
+                  {zenMode ? (
+                    <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  ) : (
+                    <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  <span>{zenMode ? (lang === 'vi' ? 'Tắt Zen' : 'Exit Zen') : 'Zen'}</span>
+                </Button>
+              )}
+            </div>
           </div>
 
           {cardsLoading ? (
@@ -517,7 +921,7 @@ export default function VocabPracticePage({
           ) : cards.length === 0 ? (
             <EmptyState
               title="Bộ thẻ chưa có từ vựng"
-              hint="Mở Chọn bộ thẻ để thêm từ hoặc chọn bộ khác."
+              hint="Chọn bộ thẻ khác hoặc bấm Thêm từ mới ở bên dưới."
             />
           ) : (
             <>
@@ -540,46 +944,89 @@ export default function VocabPracticePage({
                     />
                   ) : (
                     <div className="max-w-2xl mx-auto space-y-4">
-                      <div className="word-study-card relative min-h-[250px] p-6 sm:p-8 rounded-2xl bg-gradient-to-br from-surface via-subtle/50 to-accent-soft/35 border border-hairline flex flex-col justify-between hover:border-accent/60 ui-transition shadow-[0_2px_10px_rgba(28,25,23,0.04)]">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                         <button
                           type="button"
-                          className="absolute inset-0 rounded-2xl cursor-pointer"
+                          onClick={() => {
+                            setCardDirection((d) => (d === 'en_vi' ? 'vi_en' : 'en_vi'));
+                            setFlipped(false);
+                          }}
+                          className="px-2.5 py-1 rounded-[var(--radius-sm)] bg-subtle border border-hairline text-ink-secondary hover:text-ink cursor-pointer"
+                        >
+                          {lang === 'vi' ? 'Chiều thẻ: ' : 'Direction: '}
+                          <strong>
+                            {cardDirection === 'en_vi' ? 'Anh → Việt' : 'Việt → Gõ Anh'}
+                          </strong>
+                        </button>
+                        <span className="font-mono text-ink-muted hidden sm:inline">
+                          Space: lật · A: nghe · 1–4: chấm SRS · N: sổ tay
+                        </span>
+                      </div>
+
+                      <div className="word-study-card relative min-h-[260px] p-6 sm:p-8 rounded-[10px] bg-subtle border border-hairline flex flex-col justify-between hover:border-hairline-strong ui-transition">
+                        <button
+                          type="button"
+                          className="absolute inset-0 rounded-[10px] cursor-pointer"
                           aria-label={
                             lang === 'vi'
                               ? `Lật thẻ ${currentFlashcard.term}`
                               : `Flip card: ${currentFlashcard.term}`
                           }
                           aria-pressed={flipped}
-                          onClick={() => setFlipped(!flipped)}
+                          onClick={() =>
+                            setFlipped((f) => {
+                              const next = !f;
+                              if (!next) {
+                                setRecallInput('');
+                                setRecallChecked(false);
+                              }
+                              return next;
+                            })
+                          }
                         />
-                        <div className="flex items-center justify-between gap-2">
+                        <div className="relative z-10 flex items-center justify-between gap-2">
                           <span className="font-mono text-xs text-ink-muted">
                             {lang === 'vi' ? 'Thẻ' : 'Card'} {cardIdx + 1}/{studyCards.length}
                           </span>
-                          <div className="relative flex items-center gap-1.5">
+                          <div className="flex items-center gap-1.5">
                             <button
                               type="button"
                               aria-label={lang === 'vi' ? 'Nghe từ' : 'Hear word'}
                               title={
                                 currentFlashcard.audioUrl?.startsWith('/audio/vocabulary/')
                                   ? lang === 'vi'
-                                    ? 'Giọng đọc tổng hợp tiếng Anh'
-                                    : 'Synthesized English pronunciation'
+                                    ? 'Giọng đọc tổng hợp tiếng Anh (A)'
+                                    : 'Synthesized English pronunciation (A)'
                                   : undefined
                               }
-                              onClick={() =>
-                                playPronunciation(currentFlashcard.term, currentFlashcard.audioUrl)
-                              }
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                playPronunciation(currentFlashcard.term, currentFlashcard.audioUrl);
+                              }}
                               className="word-audio p-2 rounded-[var(--radius-sm)] bg-surface border border-hairline text-accent hover:bg-hover cursor-pointer"
                             >
                               <Volume2 className="h-4 w-4" aria-hidden="true" />
                               {lang === 'vi' ? 'Nghe từ' : 'Hear word'}
                             </button>
+                            <a
+                              href={buildYouGlishUrl(currentFlashcard.term)}
+                              target="_blank"
+                              rel="noreferrer"
+                              onClick={(e) => e.stopPropagation()}
+                              title="Xem phát âm thực tế trên YouGlish"
+                              className="inline-flex items-center gap-1 px-2.5 py-2 rounded-[var(--radius-sm)] bg-surface border border-hairline text-xs font-medium text-ink-secondary hover:text-accent cursor-pointer"
+                            >
+                              <Video className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span className="hidden sm:inline">YouGlish</span>
+                            </a>
                             <button
                               type="button"
                               aria-label={lang === 'vi' ? 'Gắn sao cho từ' : 'Star word'}
                               aria-pressed={Boolean(currentFlashcard.starred)}
-                              onClick={() => void handleToggleStar(currentFlashcard)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleToggleStar(currentFlashcard);
+                              }}
                               disabled={savingStar}
                               className={cn(
                                 'p-2 rounded-[var(--radius-sm)] bg-surface border border-hairline cursor-pointer',
@@ -598,57 +1045,79 @@ export default function VocabPracticePage({
                         </div>
 
                         {!flipped ? (
-                          <div className="py-6 text-center space-y-2">
-                            <p
-                              lang="en"
-                              className="text-3xl font-extrabold text-ink tracking-tight"
-                            >
-                              {currentFlashcard.term}
-                            </p>
-                            {!minimalMode && currentFlashcard.ipa && (
-                              <p className="font-mono text-sm text-accent">
-                                {currentFlashcard.ipa}
-                              </p>
-                            )}
-                            {!minimalMode && currentFlashcard.partOfSpeech && (
-                              <p className="text-xs text-ink-muted uppercase font-mono">
-                                {currentFlashcard.partOfSpeech} · CEFR {currentFlashcard.cefrLevel}
-                              </p>
+                          <div className="py-6 text-center space-y-2 pointer-events-none">
+                            {cardDirection === 'en_vi' ? (
+                              <>
+                                <p
+                                  lang="en"
+                                  className="text-2xl font-semibold text-ink tracking-tight"
+                                >
+                                  {currentFlashcard.term}
+                                </p>
+                                {!minimalMode && currentFlashcard.ipa && (
+                                  <p className="font-mono text-sm text-accent">
+                                    {currentFlashcard.ipa}
+                                  </p>
+                                )}
+                                {!minimalMode && currentFlashcard.partOfSpeech && (
+                                  <p className="text-xs text-ink-muted uppercase font-mono">
+                                    {currentFlashcard.partOfSpeech} · CEFR {currentFlashcard.cefrLevel}
+                                  </p>
+                                )}
+                              </>
+                            ) : (
+                              <>
+                                <p className="text-xl font-semibold text-ink">
+                                  {currentFlashcard.meaningVi}
+                                </p>
+                                <p className="text-xs text-ink-muted">
+                                  {currentFlashcard.partOfSpeech} · CEFR {currentFlashcard.cefrLevel}
+                                </p>
+                              </>
                             )}
                           </div>
                         ) : (
-                          <div className="py-4 space-y-3 text-center">
-                            <p className="text-xl font-bold text-ink">
-                              {currentFlashcard.meaningVi}
-                            </p>
-                            {!minimalMode && currentFlashcard.definitionEn && (
-                              <p className="text-xs text-ink-secondary">
-                                {currentFlashcard.definitionEn}
-                              </p>
-                            )}
-                            {!minimalMode && currentFlashcard.exampleEn && (
-                              <div className="p-3 rounded-[var(--radius-md)] bg-surface border border-hairline text-xs text-ink-secondary italic">
-                                “{currentFlashcard.exampleEn}”
-                              </div>
-                            )}
-                            {!minimalMode && currentFlashcard.contextNote && (
-                              <p className="text-xs text-accent font-medium">
-                                Ghi chú 1-1: {currentFlashcard.contextNote}
-                              </p>
-                            )}
-                          </div>
+                          <ActiveRecallBack
+                            card={currentFlashcard}
+                            lang={lang}
+                            showExampleDetails={!minimalMode}
+                            showFullExample={showFullExample}
+                            onToggleFullExample={() => setShowFullExample((s) => !s)}
+                            recallInput={recallInput}
+                            onRecallChange={(value) => {
+                              setRecallInput(value);
+                              setRecallChecked(false);
+                            }}
+                            recallChecked={recallChecked}
+                            onRecallCheck={() => setRecallChecked(true)}
+                          />
                         )}
 
-                        <p className="text-center text-xs text-ink-muted">
+                        <p className="text-center text-xs text-ink-muted pointer-events-none">
                           {flipped
                             ? lang === 'vi'
-                              ? 'Bấm để xem từ tiếng Anh'
-                              : 'Show the word'
+                              ? 'Bấm vùng trống để lật lại mặt trước'
+                              : 'Tap card to flip back'
                             : lang === 'vi'
-                              ? 'Bấm để xem nghĩa'
-                              : 'Show the meaning'}
+                              ? 'Bấm thẻ hoặc nhấn Space để xem đáp án'
+                              : 'Tap card or press Space to reveal'}
                         </p>
                       </div>
+
+                      <FlipLockedSrsBar
+                        card={currentFlashcard}
+                        isFlipped={flipped}
+                        savingReview={savingReview}
+                        lang={lang}
+                        onRate={(rating) => {
+                          void submitCardSrsRating(currentFlashcard, rating, () => {
+                            setFlipped(false);
+                            if (studyCards.length > 0) {
+                              setCardIdx((i) => (i + 1) % studyCards.length);
+                            }
+                          });
+                        }}
+                      />
 
                       <div className="flex items-center justify-between">
                         <Button
@@ -687,83 +1156,92 @@ export default function VocabPracticePage({
                     </div>
                   )}
 
-                  <details className="practice-picker flash-options">
-                    <summary>{lang === 'vi' ? 'Tùy chọn thẻ từ' : 'Card options'}</summary>
-                    <div className="pt-3 border-t border-hairline flex flex-wrap items-center justify-between gap-3 text-xs">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setStarredOnly((s) => !s);
-                            setCardIdx(0);
-                            setFlipped(false);
-                          }}
-                          className={cn(
-                            'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[var(--radius-sm)] border cursor-pointer',
-                            starredOnly
-                              ? 'bg-accent-soft text-accent border-accent-border font-semibold'
-                              : 'bg-subtle text-ink-secondary border-hairline',
-                          )}
-                        >
-                          <Star className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Thẻ gắn sao ({cards.filter((c) => c.starred).length})</span>
-                        </button>
+                  <div className="pt-3 border-t border-hairline flex flex-wrap items-center justify-between gap-3 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setStarredOnly((s) => !s);
+                          setCardIdx(0);
+                          setFlipped(false);
+                        }}
+                        className={cn(
+                          'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[var(--radius-sm)] border cursor-pointer',
+                          starredOnly
+                            ? 'bg-accent-soft text-accent border-accent-border font-semibold'
+                            : 'bg-subtle text-ink-secondary border-hairline',
+                        )}
+                      >
+                        <Star className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Thẻ gắn sao ({cards.filter((c) => c.starred).length})</span>
+                      </button>
 
-                        <button
-                          type="button"
-                          onClick={() => setMinimalMode((m) => !m)}
-                          className={cn(
-                            'px-2.5 py-1 rounded-[var(--radius-sm)] border cursor-pointer',
-                            minimalMode
-                              ? 'bg-accent-soft text-accent border-accent-border font-semibold'
-                              : 'bg-subtle text-ink-secondary border-hairline',
-                          )}
-                        >
-                          {minimalMode
-                            ? lang === 'vi'
-                              ? 'Hiện ví dụ và phiên âm'
-                              : 'Show examples and pronunciation'
-                            : lang === 'vi'
-                              ? 'Ẩn ví dụ và phiên âm'
-                              : 'Hide examples and pronunciation'}
-                        </button>
+                      <button
+                        type="button"
+                        onClick={() => setMinimalMode((m) => !m)}
+                        className={cn(
+                          'px-2.5 py-1 rounded-[var(--radius-sm)] border cursor-pointer',
+                          minimalMode
+                            ? 'bg-accent-soft text-accent border-accent-border font-semibold'
+                            : 'bg-subtle text-ink-secondary border-hairline',
+                        )}
+                      >
+                        {minimalMode
+                          ? lang === 'vi'
+                            ? 'Hiện ví dụ và phiên âm'
+                            : 'Show examples and pronunciation'
+                          : lang === 'vi'
+                            ? 'Ẩn ví dụ và phiên âm'
+                            : 'Hide examples and pronunciation'}
+                      </button>
 
-                        <button
-                          type="button"
-                          onClick={() => setAutoplay((a) => !a)}
-                          className={cn(
-                            'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[var(--radius-sm)] border cursor-pointer',
-                            autoplay
-                              ? 'bg-[var(--status-completed-bg)] text-[var(--status-completed-text)] border-hairline font-semibold'
-                              : 'bg-subtle text-ink-secondary border-hairline',
-                          )}
-                        >
-                          {autoplay ? (
-                            <Square className="h-3 w-3" aria-hidden="true" />
-                          ) : (
-                            <Play className="h-3 w-3" aria-hidden="true" />
-                          )}
-                          <span>{autoplay ? 'Dừng tự động phát' : 'Tự động phát'}</span>
-                        </button>
-                      </div>
-
-                      <span className="hidden sm:inline font-mono text-ink-muted">
-                        Phím tắt: Space (lật) · ←/→ (chuyển thẻ)
-                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setAutoplay((a) => !a)}
+                        className={cn(
+                          'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[var(--radius-sm)] border cursor-pointer',
+                          autoplay
+                            ? 'bg-[var(--status-completed-bg)] text-[var(--status-completed-text)] border-hairline font-semibold'
+                            : 'bg-subtle text-ink-secondary border-hairline',
+                        )}
+                      >
+                        {autoplay ? (
+                          <Square className="h-3 w-3" aria-hidden="true" />
+                        ) : (
+                          <Play className="h-3 w-3" aria-hidden="true" />
+                        )}
+                        <span>{autoplay ? 'Dừng tự động phát' : 'Tự động phát'}</span>
+                      </button>
                     </div>
-                  </details>
+
+                    <span className="hidden sm:inline font-mono text-ink-muted">
+                      Phím tắt: Space (lật) · A (nghe) · 1–4 (SRS) · ←/→ (chuyển thẻ) · Z (Zen) · N (sổ tay)
+                    </span>
+                  </div>
                 </div>
               )}
 
               {/* MODE 2: SRS SPACED REPETITION */}
               {mode === 'srs' && (
                 <div className="max-w-2xl mx-auto space-y-4">
-                  <div className="flex items-center justify-between text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="text-ink-secondary">
                       Hôm nay còn <strong className="text-accent">{srsDueCards.length}</strong> thẻ
                       cần ôn · Lượt đã lưu: {srsCompletedCount}
                     </span>
-                    <Badge tone="confirmed">Ôn tập thông minh</Badge>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCardDirection((d) => (d === 'en_vi' ? 'vi_en' : 'en_vi'));
+                          setSrsFlipped(false);
+                        }}
+                        className="px-2.5 py-1 rounded-[var(--radius-sm)] bg-subtle border border-hairline text-ink-secondary hover:text-ink cursor-pointer"
+                      >
+                        {cardDirection === 'en_vi' ? 'Anh → Việt' : 'Việt → Gõ Anh'}
+                      </button>
+                      <Badge tone="confirmed">Ôn tập thông minh</Badge>
+                    </div>
                   </div>
 
                   {!currentSrsCard ? (
@@ -786,25 +1264,65 @@ export default function VocabPracticePage({
                   ) : (
                     <div className="space-y-4">
                       <div className="p-6 rounded-[var(--radius-lg)] bg-subtle/60 border border-hairline space-y-4 text-center">
-                        <div className="flex items-center justify-between">
+                        <div className="flex items-center justify-between gap-2">
                           <span className="font-mono text-xs text-ink-muted">
                             Lượt lặp #{currentSrsCard.repetitions} · Khoảng hiện tại:{' '}
                             {currentSrsCard.intervalDays} ngày
                           </span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              playPronunciation(currentSrsCard.term, currentSrsCard.audioUrl)
-                            }
-                            className="p-2 rounded-[var(--radius-sm)] bg-surface border border-hairline text-accent cursor-pointer"
-                          >
-                            <Volume2 className="h-4 w-4" aria-hidden="true" />
-                          </button>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              aria-label="Nghe phát âm"
+                              onClick={() =>
+                                playPronunciation(currentSrsCard.term, currentSrsCard.audioUrl)
+                              }
+                              className="p-2 rounded-[var(--radius-sm)] bg-surface border border-hairline text-accent cursor-pointer"
+                            >
+                              <Volume2 className="h-4 w-4" aria-hidden="true" />
+                            </button>
+                            <a
+                              href={buildYouGlishUrl(currentSrsCard.term)}
+                              target="_blank"
+                              rel="noreferrer"
+                              title="Xem phát âm thực tế trên YouGlish"
+                              className="inline-flex items-center gap-1 px-2.5 py-2 rounded-[var(--radius-sm)] bg-surface border border-hairline text-xs font-medium text-ink-secondary hover:text-accent"
+                            >
+                              <Video className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span className="hidden sm:inline">YouGlish</span>
+                            </a>
+                            <button
+                              type="button"
+                              aria-label="Gắn sao cho từ"
+                              aria-pressed={Boolean(currentSrsCard.starred)}
+                              onClick={() => void handleToggleStar(currentSrsCard)}
+                              disabled={savingStar}
+                              className={cn(
+                                'p-2 rounded-[var(--radius-sm)] bg-surface border border-hairline cursor-pointer',
+                                currentSrsCard.starred ? 'text-amber-600' : 'text-ink-muted',
+                              )}
+                            >
+                              <Star
+                                className={cn(
+                                  'h-4 w-4',
+                                  currentSrsCard.starred && 'fill-current',
+                                )}
+                                aria-hidden="true"
+                              />
+                            </button>
+                          </div>
                         </div>
 
-                        <p className="text-3xl font-extrabold text-ink">{currentSrsCard.term}</p>
-                        {currentSrsCard.ipa && (
-                          <p className="font-mono text-sm text-accent">{currentSrsCard.ipa}</p>
+                        {cardDirection === 'en_vi' ? (
+                          <>
+                            <p className="text-3xl font-extrabold text-ink">{currentSrsCard.term}</p>
+                            {currentSrsCard.ipa && (
+                              <p className="font-mono text-sm text-accent">{currentSrsCard.ipa}</p>
+                            )}
+                          </>
+                        ) : (
+                          <p className="text-2xl font-extrabold text-ink">
+                            {currentSrsCard.meaningVi}
+                          </p>
                         )}
 
                         {!srsFlipped ? (
@@ -816,64 +1334,35 @@ export default function VocabPracticePage({
                               playPronunciation(currentSrsCard.term, currentSrsCard.audioUrl);
                             }}
                           >
-                            Hiện đáp án
+                            Hiện đáp án (Space)
                           </Button>
                         ) : (
-                          <div className="pt-4 border-t border-hairline space-y-2">
-                            <p className="text-lg font-bold text-ink">{currentSrsCard.meaningVi}</p>
-                            {currentSrsCard.exampleEn && (
-                              <p className="text-xs text-ink-secondary italic">
-                                “{currentSrsCard.exampleEn}”
-                              </p>
-                            )}
+                          <div className="pt-4 border-t border-hairline">
+                            <ActiveRecallBack
+                              card={currentSrsCard}
+                              lang={lang}
+                              showExampleDetails
+                              showFullExample={showFullExample}
+                              onToggleFullExample={() => setShowFullExample((s) => !s)}
+                              recallInput={recallInput}
+                              onRecallChange={(value) => {
+                                setRecallInput(value);
+                                setRecallChecked(false);
+                              }}
+                              recallChecked={recallChecked}
+                              onRecallCheck={() => setRecallChecked(true)}
+                            />
                           </div>
                         )}
                       </div>
 
-                      {srsFlipped && (
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                          {(
-                            [
-                              {
-                                key: 'again',
-                                label: 'Quên',
-                                hint: currentSrsCard.intervalPreviews.again,
-                                tone: 'danger',
-                              },
-                              {
-                                key: 'hard',
-                                label: 'Khó',
-                                hint: currentSrsCard.intervalPreviews.hard,
-                                tone: 'secondary',
-                              },
-                              {
-                                key: 'good',
-                                label: 'Được',
-                                hint: currentSrsCard.intervalPreviews.good,
-                                tone: 'accent',
-                              },
-                              {
-                                key: 'easy',
-                                label: 'Dễ',
-                                hint: currentSrsCard.intervalPreviews.easy,
-                                tone: 'primary',
-                              },
-                            ] as const
-                          ).map((btn) => (
-                            <Button
-                              key={btn.key}
-                              variant={btn.tone}
-                              size="sm"
-                              className="flex-col h-auto py-2.5 gap-0.5"
-                              onClick={() => void handleSrsRate(btn.key)}
-                              disabled={savingReview}
-                            >
-                              <span className="font-bold">{btn.label}</span>
-                              <span className="font-mono text-[11px] opacity-85">{btn.hint}</span>
-                            </Button>
-                          ))}
-                        </div>
-                      )}
+                      <FlipLockedSrsBar
+                        card={currentSrsCard}
+                        isFlipped={srsFlipped}
+                        savingReview={savingReview}
+                        lang={lang}
+                        onRate={(rating) => void handleSrsRate(rating)}
+                      />
                     </div>
                   )}
                 </div>
@@ -1256,9 +1745,53 @@ export default function VocabPracticePage({
         </Panel>
       )}
 
-      {/* Category Filter */}
-      <details className="practice-picker">
-        <summary>{lang === 'vi' ? 'Chọn bộ thẻ' : 'Choose a deck'}</summary>
+      {/* Always-visible Deck Picker */}
+      <section
+        className="space-y-4 pt-6 border-t border-hairline"
+        aria-labelledby="vocab-deck-picker-heading"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 id="vocab-deck-picker-heading" className="text-base font-semibold text-ink">
+            {lang === 'vi' ? 'Chọn bộ thẻ' : 'Choose a deck'}{' '}
+            <span className="text-ink-muted font-normal">({filteredDecks.length})</span>
+          </h2>
+          <div className="flex flex-wrap items-center gap-2">
+            {activeDeck?.sourceUrl && (
+              <a
+                href={activeDeck.sourceUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 text-xs text-accent hover:underline mr-1"
+              >
+                <span>Nguồn mở</span>
+                <ExternalLink className="h-3 w-3" aria-hidden="true" />
+              </a>
+            )}
+            <Button
+              variant="secondary"
+              size="sm"
+              className="rounded-full bg-surface"
+              disabled={syncing}
+              onClick={() => void handleSyncSessionVocab()}
+            >
+              <RefreshCw
+                className={cn('h-3.5 w-3.5 text-accent', syncing && 'animate-spin')}
+                aria-hidden="true"
+              />
+              <span>{syncing ? 'Đang đồng bộ...' : 'Lấy từ buổi học 1-1'}</span>
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              className="rounded-full"
+              onClick={() => setAddModalOpen(true)}
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Thêm từ mới</span>
+            </Button>
+          </div>
+        </div>
+
         <div className="flex flex-wrap items-center gap-2">
           {CATEGORY_TABS.map((t) => (
             <button
@@ -1277,8 +1810,7 @@ export default function VocabPracticePage({
           ))}
         </div>
 
-        {/* Deck Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+        <div className="border border-hairline rounded-[var(--radius-md)] bg-surface divide-y divide-[var(--border)] overflow-hidden">
           {filteredDecks.map((deck) => {
             const isSelected = deck.id === selectedDeckId;
             const masteredPct =
@@ -1290,86 +1822,44 @@ export default function VocabPracticePage({
                 key={deck.id}
                 type="button"
                 aria-pressed={isSelected}
-                onClick={(event) => {
+                onClick={() => {
                   setSelectedDeckId(deck.id);
-                  const picker = event.currentTarget.closest('details');
-                  if (picker) {
-                    picker.open = false;
-                    picker.querySelector('summary')?.focus();
-                  }
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
                 className={cn(
-                  'text-left p-4 rounded-2xl border bg-surface ui-transition cursor-pointer space-y-2.5 shadow-[0_1px_2px_rgba(28,25,23,0.03)]',
-                  isSelected
-                    ? 'border-accent ring-2 ring-accent/20 bg-accent-soft/20'
-                    : 'border-hairline hover:border-accent-border/80',
+                  'w-full text-left px-4 py-3.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 ui-transition cursor-pointer',
+                  isSelected ? 'bg-accent-soft/45' : 'hover:bg-subtle',
                 )}
               >
-                <div className="flex items-start justify-between gap-2">
-                  <Badge tone={deck.category === 'session_notes' ? 'confirmed' : 'neutral'}>
-                    {deck.category === 'session_notes'
-                      ? 'Từ buổi học 1-1'
-                      : `Trình độ ${deck.cefrLevel}`}
-                  </Badge>
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <strong className="text-sm font-semibold text-ink">{deck.titleVi}</strong>
+                    <Badge tone={deck.category === 'session_notes' ? 'confirmed' : 'neutral'}>
+                      {deck.category === 'session_notes'
+                        ? 'Từ buổi học 1-1'
+                        : `Trình độ ${deck.cefrLevel}`}
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-ink-secondary line-clamp-1">{deck.description}</p>
+                </div>
+
+                <div className="flex items-center gap-3 shrink-0">
                   <span className="text-xs text-ink-muted tabular-nums">
                     {deck.cardsCount} thẻ ·{' '}
                     <strong className="text-accent">{deck.dueCount} cần ôn</strong>
                   </span>
-                </div>
-                <h2 className="text-sm font-bold text-ink leading-snug">{deck.titleVi}</h2>
-                <p className="text-xs text-ink-secondary line-clamp-2">{deck.description}</p>
-                <div className="pt-1 space-y-1">
-                  <div className="h-1.5 rounded-full bg-subtle overflow-hidden">
+                  <div className="w-24 h-1.5 rounded-full bg-subtle overflow-hidden">
                     <div
                       className="h-full bg-accent rounded-full"
                       style={{ width: `${masteredPct}%` }}
                     />
                   </div>
-                  {deck.sourceName && (
-                    <p className="text-[11px] text-ink-muted truncate">Nguồn: {deck.sourceName}</p>
-                  )}
                 </div>
               </button>
             );
           })}
         </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="secondary"
-            size="sm"
-            className="rounded-full bg-surface"
-            disabled={syncing}
-            onClick={() => void handleSyncSessionVocab()}
-          >
-            <RefreshCw
-              className={cn('h-3.5 w-3.5 text-accent', syncing && 'animate-spin')}
-              aria-hidden="true"
-            />
-            <span>{syncing ? 'Đang đồng bộ...' : 'Lấy từ buổi học 1-1'}</span>
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            className="rounded-full"
-            onClick={() => setAddModalOpen(true)}
-          >
-            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Thêm từ mới</span>
-          </Button>
-        </div>
-        {activeDeck?.sourceUrl && (
-          <a
-            href={activeDeck?.sourceUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1 text-xs text-accent hover:underline"
-          >
-            <span>Nguồn mở</span>
-            <ExternalLink className="h-3 w-3" aria-hidden="true" />
-          </a>
-        )}
-      </details>
+      </section>
 
       {/* Add Custom Vocab Card Modal */}
       <Modal
@@ -1378,76 +1868,164 @@ export default function VocabPracticePage({
         title="Thêm thẻ từ vựng cá nhân"
         subtitle="Lưu vào bộ thẻ cá nhân để ôn tập bằng Flashcard & SRS"
       >
-        <form onSubmit={(e) => void handleCreateCustomCard(e)} className="space-y-3">
-          <div>
-            <label className="text-xs font-semibold text-ink" htmlFor="vocab-term">
-              Từ / Cụm từ tiếng Anh *
-            </label>
-            <input
-              type="text"
-              required
-              id="vocab-term"
-              value={newTerm}
-              onChange={(e) => setNewTerm(e.target.value)}
-              placeholder="Ví dụ: mitigate congestion"
-              className="mt-1 w-full px-3 py-2 rounded-[var(--radius-sm)] border border-hairline bg-surface text-sm text-ink"
-            />
-          </div>
-          <div>
-            <label className="text-xs font-semibold text-ink" htmlFor="vocab-ipa">
-              Phiên âm IPA
-            </label>
-            <input
-              type="text"
-              id="vocab-ipa"
-              value={newIpa}
-              onChange={(e) => setNewIpa(e.target.value)}
-              placeholder="/ˈmɪt.ɪ.ɡeɪt/"
-              className="mt-1 w-full px-3 py-2 rounded-[var(--radius-sm)] border border-hairline bg-surface font-mono text-sm text-ink"
-            />
-          </div>
-          <div>
-            <label className="text-xs font-semibold text-ink" htmlFor="vocab-meaning">
-              Nghĩa tiếng Việt *
-            </label>
-            <input
-              type="text"
-              required
-              id="vocab-meaning"
-              value={newMeaning}
-              onChange={(e) => setNewMeaning(e.target.value)}
-              placeholder="giảm thiểu ùn tắc"
-              className="mt-1 w-full px-3 py-2 rounded-[var(--radius-sm)] border border-hairline bg-surface text-sm text-ink"
-            />
-          </div>
-          <div>
-            <label className="text-xs font-semibold text-ink" htmlFor="vocab-example">
-              Câu ví dụ
-            </label>
-            <textarea
-              rows={2}
-              id="vocab-example"
-              value={newExample}
-              onChange={(e) => setNewExample(e.target.value)}
-              placeholder="Metro lines mitigate urban congestion."
-              className="mt-1 w-full px-3 py-2 rounded-[var(--radius-sm)] border border-hairline bg-surface text-sm text-ink"
-            />
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => setAddModalOpen(false)}
-            >
-              Huỷ
-            </Button>
-            <Button type="submit" variant="primary" size="sm" disabled={creatingCard}>
-              {creatingCard ? 'Đang lưu…' : 'Lưu thẻ'}
-            </Button>
-          </div>
-        </form>
+        <div className="flex items-center gap-2 mb-4 border-b border-hairline pb-3">
+          <button
+            type="button"
+            onClick={() => setAddModalTab('single')}
+            className={cn(
+              'px-3 py-1.5 rounded-full text-xs font-semibold border cursor-pointer',
+              addModalTab === 'single'
+                ? 'bg-accent-soft text-accent border-accent-border'
+                : 'bg-subtle text-ink-secondary border-hairline',
+            )}
+          >
+            Thêm 1 thẻ
+          </button>
+          <button
+            type="button"
+            onClick={() => setAddModalTab('bulk')}
+            className={cn(
+              'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border cursor-pointer',
+              addModalTab === 'bulk'
+                ? 'bg-accent-soft text-accent border-accent-border'
+                : 'bg-subtle text-ink-secondary border-hairline',
+            )}
+          >
+            <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Nhập hàng loạt</span>
+          </button>
+        </div>
+
+        {addModalTab === 'single' ? (
+          <form onSubmit={(e) => void handleCreateCustomCard(e)} className="space-y-3">
+            <div>
+              <label className="text-xs font-semibold text-ink" htmlFor="vocab-term">
+                Từ / Cụm từ tiếng Anh *
+              </label>
+              <input
+                type="text"
+                required
+                id="vocab-term"
+                value={newTerm}
+                onChange={(e) => setNewTerm(e.target.value)}
+                placeholder="Ví dụ: mitigate congestion"
+                className="mt-1 w-full px-3 py-2 rounded-[var(--radius-sm)] border border-hairline bg-surface text-sm text-ink"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-ink" htmlFor="vocab-ipa">
+                Phiên âm IPA
+              </label>
+              <input
+                type="text"
+                id="vocab-ipa"
+                value={newIpa}
+                onChange={(e) => setNewIpa(e.target.value)}
+                placeholder="/ˈmɪt.ɪ.ɡeɪt/"
+                className="mt-1 w-full px-3 py-2 rounded-[var(--radius-sm)] border border-hairline bg-surface font-mono text-sm text-ink"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-ink" htmlFor="vocab-meaning">
+                Nghĩa tiếng Việt *
+              </label>
+              <input
+                type="text"
+                required
+                id="vocab-meaning"
+                value={newMeaning}
+                onChange={(e) => setNewMeaning(e.target.value)}
+                placeholder="giảm thiểu ùn tắc"
+                className="mt-1 w-full px-3 py-2 rounded-[var(--radius-sm)] border border-hairline bg-surface text-sm text-ink"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-ink" htmlFor="vocab-example">
+                Câu ví dụ
+              </label>
+              <textarea
+                rows={2}
+                id="vocab-example"
+                value={newExample}
+                onChange={(e) => setNewExample(e.target.value)}
+                placeholder="Metro lines mitigate urban congestion."
+                className="mt-1 w-full px-3 py-2 rounded-[var(--radius-sm)] border border-hairline bg-surface text-sm text-ink"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => setAddModalOpen(false)}
+              >
+                Huỷ
+              </Button>
+              <Button type="submit" variant="primary" size="sm" disabled={creatingCard}>
+                {creatingCard ? 'Đang lưu…' : 'Lưu thẻ'}
+              </Button>
+            </div>
+          </form>
+        ) : (
+          <form onSubmit={(e) => void handleBulkImportCards(e)} className="space-y-3">
+            <div>
+              <label className="text-xs font-semibold text-ink" htmlFor="vocab-bulk">
+                Dán danh sách từ vựng (mỗi dòng 1 thẻ: Từ | Nghĩa | Ví dụ | IPA)
+              </label>
+              <p className="text-[11px] text-ink-muted mt-0.5">
+                Hỗ trợ dấu phân cách <code>|</code>, phím Tab (copy từ Excel/Google Sheets) hoặc{' '}
+                <code> - </code>. Tối đa 100 thẻ/lần.
+              </p>
+              <textarea
+                id="vocab-bulk"
+                rows={7}
+                value={bulkText}
+                onChange={(e) => setBulkText(e.target.value)}
+                placeholder={
+                  'mitigate | giảm thiểu | Metro lines mitigate congestion. | /ˈmɪt.ɪ.ɡeɪt/\nsustainable | bền vững | Cities need sustainable transport.'
+                }
+                className="mt-2 w-full px-3 py-2 rounded-[var(--radius-sm)] border border-hairline bg-surface font-mono text-xs text-ink"
+              />
+            </div>
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-ink-secondary">
+                Sẵn sàng nhập <strong className="text-accent">{parsedBulk.cards.length}</strong> thẻ
+                {parsedBulk.skippedLines > 0
+                  ? ` · Bỏ qua ${parsedBulk.skippedLines} dòng chưa hợp lệ/trùng`
+                  : ''}
+              </span>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => setAddModalOpen(false)}
+              >
+                Huỷ
+              </Button>
+              <Button
+                type="submit"
+                variant="primary"
+                size="sm"
+                disabled={bulkImporting || parsedBulk.cards.length === 0}
+              >
+                {bulkImporting
+                  ? 'Đang nhập…'
+                  : `Nhập ${parsedBulk.cards.length} thẻ`}
+              </Button>
+            </div>
+          </form>
+        )}
       </Modal>
+
+      <StudyScratchpad
+        storageKey={`we-scratchpad-vocab-${activeDeck?.id ?? 'default'}`}
+        contextTitle={activeDeck ? (lang === 'vi' ? activeDeck.titleVi : activeDeck.title) : 'Từ vựng'}
+        open={scratchpadOpen}
+        onClose={() => setScratchpadOpen(false)}
+        lang={lang}
+      />
     </div>
   );
 }

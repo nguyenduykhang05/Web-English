@@ -17,7 +17,7 @@ import {
   ShieldAlert,
   Sparkles,
 } from 'lucide-react';
-import { apiJson, getStoredAuthUser } from '@/lib/apiClient';
+import { apiJson, getStoredAuthUser, type ApiInstantDiagnosticDto } from '@/lib/apiClient';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
@@ -114,6 +114,7 @@ export default function PlacementExamRoomPage() {
   const [submitting, setSubmitting] = useState(false);
   const [submitConfirmOpen, setSubmitConfirmOpen] = useState(false);
   const [submitSuccess, setSubmitSuccess] = useState(false);
+  const [instantDiagnostic, setInstantDiagnostic] = useState<ApiInstantDiagnosticDto | null>(null);
   const [examError, setExamError] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'azota_split' | 'embed_form' | 'interactive'>('azota_split');
 
@@ -332,23 +333,29 @@ export default function PlacementExamRoomPage() {
         pushToast({ tone: 'danger', title: 'Đề thi chưa sẵn sàng. Vui lòng tải lại bài kiểm tra.' });
         return;
       }
-      const res = await apiJson<{ _id: string }>('/api/v1/learning-paths/placement-submissions/confirm', {
-        method: 'POST',
-        body: JSON.stringify({
-          testId: test._id,
-          targetGoal: test?.targetGoal || 'ielts',
-          answers,
-          submissionNote: `Đã hoàn thành bài kiểm tra đầu vào với ${answeredCount}/${allQuestions.length} câu trả lời. Chờ giáo viên chấm và xác nhận trình độ.`,
-          antiCheatFlags: {
-            blurCount,
-            attemptedScreenCaptureCount: captureCount,
-            timeSpentSeconds: timeSpent,
-          },
-        }),
-      });
+      const res = await apiJson<{ _id: string; instantDiagnostic?: ApiInstantDiagnosticDto }>(
+        '/api/v1/learning-paths/placement-submissions/confirm',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            testId: test._id,
+            targetGoal: test?.targetGoal || 'ielts',
+            answers,
+            submissionNote: `Đã hoàn thành bài kiểm tra đầu vào với ${answeredCount}/${allQuestions.length} câu trả lời. Chờ giáo viên chấm và xác nhận trình độ.`,
+            antiCheatFlags: {
+              blurCount,
+              attemptedScreenCaptureCount: captureCount,
+              timeSpentSeconds: timeSpent,
+            },
+          }),
+        },
+      );
 
       if (res.ok) {
         setSubmitConfirmOpen(false);
+        if (res.data.instantDiagnostic) {
+          setInstantDiagnostic(res.data.instantDiagnostic);
+        }
         setSubmitSuccess(true);
         pushToast({
           tone: 'success',
@@ -498,7 +505,7 @@ export default function PlacementExamRoomPage() {
                 className={cn(
                   'px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ui-transition flex items-center gap-2 cursor-pointer',
                   viewMode === 'interactive'
-                    ? 'bg-blue-500 text-white shadow-sm'
+                    ? 'bg-[var(--primary)] text-white shadow-sm'
                     : 'bg-slate-900 border border-slate-800 text-slate-300 hover:bg-slate-800',
                 )}
               >
@@ -1123,29 +1130,93 @@ export default function PlacementExamRoomPage() {
         </div>
       </Modal>
 
-      {/* 8. Submit Success Screen */}
-      <Modal open={submitSuccess} onClose={() => navigate('/student/path')} title="Đã nhận bài kiểm tra đầu vào">
-        <div className="space-y-4 text-center py-2">
-          <div className="inline-flex p-3 rounded-full bg-emerald-500/20 text-emerald-600 mx-auto">
-            <CheckCircle2 className="h-10 w-10" />
-          </div>
-          <div className="space-y-1">
-            <h4 className="font-bold text-base text-ink">Nộp bài thi IELTS thành công!</h4>
-            <p className="text-xs sm:text-sm text-ink-secondary leading-relaxed">
-              Giáo viên sẽ chấm bài, nhận xét từng kỹ năng và xác nhận trình độ trước khi thiết kế lộ trình học.
-            </p>
+      {/* 8. Submit Success Screen with Instant AI Diagnostic & Trial/Package Next Steps */}
+      <Modal open={submitSuccess} onClose={() => navigate('/student/path')} title="Kết quả sơ bộ & Bước tiếp theo">
+        <div className="space-y-4 py-1">
+          <div className="flex items-center gap-3 pb-3 border-b border-hairline">
+            <div className="inline-flex p-2.5 rounded-full bg-emerald-500/15 text-emerald-600 shrink-0">
+              <CheckCircle2 className="h-7 w-7" />
+            </div>
+            <div>
+              <h4 className="font-semibold text-base text-ink">Đã nộp bài kiểm tra đầu vào thành công</h4>
+              <p className="text-xs text-ink-secondary">
+                Bài làm đã được gửi tới giảng viên 1-1 để xác nhận năng lực và chốt lộ trình chính thức.
+              </p>
+            </div>
           </div>
 
+          {instantDiagnostic && (
+            <div className="space-y-3 text-xs sm:text-sm">
+              <div className="grid grid-cols-3 gap-2 py-2.5 border-y border-hairline text-center">
+                <div>
+                  <span className="block text-[11px] text-ink-secondary">Ước tính trình độ</span>
+                  <strong className="text-base text-ink">CEFR {instantDiagnostic.estimatedCefr}</strong>
+                </div>
+                <div>
+                  <span className="block text-[11px] text-ink-secondary">Câu khách quan</span>
+                  <strong className="text-base text-ink">
+                    {instantDiagnostic.correctCount}/{instantDiagnostic.totalQuestions} ({instantDiagnostic.autoScorePercent}%)
+                  </strong>
+                </div>
+                <div>
+                  <span className="block text-[11px] text-ink-secondary">Lộ trình gợi ý</span>
+                  <strong className="text-base text-accent">
+                    {instantDiagnostic.recommendedSessions} buổi 1-1
+                  </strong>
+                </div>
+              </div>
 
-          <div className="pt-2">
+              <p className="text-xs text-ink-secondary leading-relaxed">{instantDiagnostic.aiNote}</p>
+
+              {instantDiagnostic.strengths.length > 0 && (
+                <div>
+                  <span className="font-semibold text-ink block mb-1">Điểm mạnh ghi nhận:</span>
+                  <ul className="list-disc pl-5 space-y-0.5 text-xs text-ink-secondary">
+                    {instantDiagnostic.strengths.map((s) => (
+                      <li key={s}>{s}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {instantDiagnostic.weaknesses.length > 0 && (
+                <div>
+                  <span className="font-semibold text-ink block mb-1">Điểm cần cải thiện:</span>
+                  <ul className="list-disc pl-5 space-y-0.5 text-xs text-ink-secondary">
+                    {instantDiagnostic.weaknesses.map((w) => (
+                      <li key={w}>{w}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="pt-2 flex flex-col gap-2">
             <Button
               variant="primary"
               size="md"
-              onClick={() => navigate('/student/path')}
-              className="w-full bg-accent text-white font-bold"
+              onClick={() => navigate('/student/booking?view=book')}
+              className="w-full font-semibold"
             >
-              Về trang Lộ trình học 1-1 →
+              Bước tiếp theo: Đặt 1 buổi học thử 1-1 với giảng viên →
             </Button>
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() =>
+                  navigate(
+                    `/student/billing${instantDiagnostic?.recommendedTrack ? `?track=${encodeURIComponent(instantDiagnostic.recommendedTrack)}` : ''}`,
+                  )
+                }
+              >
+                Xem gói học phù hợp
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => navigate('/student/path')}>
+                Về Lộ trình học 1-1
+              </Button>
+            </div>
           </div>
         </div>
       </Modal>

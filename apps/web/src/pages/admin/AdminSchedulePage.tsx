@@ -1,9 +1,14 @@
 import { SectionBanner } from '@/components/ui/SectionBanner';
 import { useCallback, useEffect, useState } from 'react';
-import { Calendar, CalendarDays, Clock, RefreshCw, Search, Video, XCircle } from 'lucide-react';
+import { Calendar, CalendarDays, Clock, RefreshCw, Search, UserRoundCog, Video, XCircle } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import dayjs from 'dayjs';
-import { apiJson, ensureAdminSession, type ApiSessionDto } from '@/lib/apiClient';
+import {
+  apiJson,
+  ensureAdminSession,
+  type ApiSessionDto,
+  type ApiTeacherDto,
+} from '@/lib/apiClient';
 import { useUIStore } from '@/stores/useUIStore';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -43,10 +48,23 @@ export default function AdminSchedulePage() {
   const [cancelReason, setCancelReason] = useState('Admin hỗ trợ điều chỉnh lịch');
   const [cancelling, setCancelling] = useState(false);
 
+  // Substitute teacher modal
+  const [teachers, setTeachers] = useState<ApiTeacherDto[]>([]);
+  const [reassignSession, setReassignSession] = useState<ApiSessionDto | null>(null);
+  const [substituteTeacherId, setSubstituteTeacherId] = useState('');
+  const [reassignReason, setReassignReason] = useState('Điều phối giảng viên dạy thay');
+  const [reassigning, setReassigning] = useState(false);
+
   const fetchSessions = useCallback(async () => {
     setLoading(true);
     await ensureAdminSession();
-    const res = await apiJson<{ items: ApiSessionDto[] }>('/api/v1/sessions?limit=100');
+    const [res, teachersRes] = await Promise.all([
+      apiJson<{ items: ApiSessionDto[] }>('/api/v1/sessions?limit=100'),
+      apiJson<{ items: ApiTeacherDto[] }>('/api/v1/teachers?limit=100'),
+    ]);
+    if (teachersRes.ok && teachersRes.data?.items) {
+      setTeachers(teachersRes.data.items);
+    }
     if (res.ok && res.data?.items) {
       setSessions(res.data.items);
     } else {
@@ -59,6 +77,40 @@ export default function AdminSchedulePage() {
     }
     setLoading(false);
   }, []);
+
+  const handleReassignTeacher = async () => {
+    if (!reassignSession || !substituteTeacherId) return;
+    setReassigning(true);
+    await ensureAdminSession();
+    const res = await apiJson<ApiSessionDto>(
+      `/api/v1/sessions/${reassignSession.id}/reassign-teacher`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          teacherId: substituteTeacherId,
+          reason: reassignReason.trim() || undefined,
+        }),
+      },
+    );
+    setReassigning(false);
+    if (!res.ok) {
+      pushToast({
+        tone: 'danger',
+        title: 'Chưa đổi được giáo viên dạy thay',
+        description: res.message,
+      });
+      return;
+    }
+    setSessions((prev) =>
+      prev.map((s) => (s.id === reassignSession.id ? { ...s, ...res.data } : s)),
+    );
+    setReassignSession(null);
+    pushToast({
+      tone: 'success',
+      title: 'Đã phân công giảng viên dạy thay',
+      description: 'Hệ thống đã gửi thông báo cho học viên và cả hai giảng viên.',
+    });
+  };
 
   useEffect(() => {
     void fetchSessions();
@@ -330,15 +382,30 @@ export default function AdminSchedulePage() {
                           </Link>
 
                           {isCancelable && (
-                            <Button
-                              variant="danger"
-                              size="sm"
-                              onClick={() => setCancelModalSession(ss)}
-                              className="gap-1"
-                            >
-                              <XCircle className="h-3.5 w-3.5" />
-                              <span>{lang === 'vi' ? 'Huỷ ca' : 'Cancel'}</span>
-                            </Button>
+                            <>
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => {
+                                  setReassignSession(ss);
+                                  const alt = teachers.find((t) => t.userId !== ss.teacherId);
+                                  setSubstituteTeacherId(alt?.userId ?? '');
+                                }}
+                                className="gap-1"
+                              >
+                                <UserRoundCog className="h-3.5 w-3.5" />
+                                <span>{lang === 'vi' ? 'Đổi GV dạy thay' : 'Substitute'}</span>
+                              </Button>
+                              <Button
+                                variant="danger"
+                                size="sm"
+                                onClick={() => setCancelModalSession(ss)}
+                                className="gap-1"
+                              >
+                                <XCircle className="h-3.5 w-3.5" />
+                                <span>{lang === 'vi' ? 'Huỷ ca' : 'Cancel'}</span>
+                              </Button>
+                            </>
                           )}
                         </div>
                       </td>
@@ -350,6 +417,66 @@ export default function AdminSchedulePage() {
           </div>
         )}
       </Panel>
+
+      {/* Substitute Teacher Modal */}
+      {reassignSession && (
+        <Modal
+          open={Boolean(reassignSession)}
+          onClose={() => setReassignSession(null)}
+          title="Đổi giảng viên dạy thay (1 buổi)"
+          subtitle={`${reassignSession.title} · ${dayjs(reassignSession.startAt).format('HH:mm DD/MM/YYYY')}`}
+        >
+          <div className="space-y-4">
+            <p className="text-xs text-ink-secondary">
+              Giảng viên hiện tại: <strong className="text-ink">{reassignSession.teacherName || 'Chưa rõ'}</strong>. Hệ thống tự kiểm tra trùng lịch của giảng viên dạy thay trước khi xác nhận.
+            </p>
+            <div>
+              <label htmlFor="sub-teacher-select" className="block text-xs font-semibold text-ink mb-1">
+                Chọn giảng viên dạy thay
+              </label>
+              <select
+                id="sub-teacher-select"
+                value={substituteTeacherId}
+                onChange={(e) => setSubstituteTeacherId(e.target.value)}
+                className="w-full h-9 px-3 rounded-[var(--radius-md)] bg-surface border border-hairline text-sm text-ink focus:border-accent"
+              >
+                <option value="">— Chọn giảng viên —</option>
+                {teachers
+                  .filter((t) => t.userId !== reassignSession.teacherId)
+                  .map((t) => (
+                    <option key={t.userId} value={t.userId}>
+                      {t.fullName} ({t.specialties.slice(0, 2).join(', ') || '1-1'})
+                    </option>
+                  ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="sub-teacher-reason" className="block text-xs font-semibold text-ink mb-1">
+                Lý do đổi giảng viên
+              </label>
+              <input
+                id="sub-teacher-reason"
+                type="text"
+                value={reassignReason}
+                onChange={(e) => setReassignReason(e.target.value)}
+                className="w-full h-9 px-3 rounded-[var(--radius-md)] bg-surface border border-hairline text-sm text-ink focus:border-accent"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button variant="secondary" onClick={() => setReassignSession(null)}>
+                Đóng
+              </Button>
+              <Button
+                variant="primary"
+                disabled={reassigning || !substituteTeacherId}
+                onClick={() => void handleReassignTeacher()}
+              >
+                {reassigning ? 'Đang chuyển...' : 'Xác nhận đổi GV dạy thay'}
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
 
       {/* Cancel Session Modal */}
       {cancelModalSession && (

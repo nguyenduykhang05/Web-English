@@ -158,22 +158,31 @@ export async function getTeacherOccupancyMap(params: {
       .lean(),
   ]);
 
-  const studentSetByTeacher = new Map<string, Set<string>>();
+  const enrollmentSetByTeacher = new Map<string, Set<string>>();
+  const trialSetByTeacher = new Map<string, Set<string>>();
   for (const tid of teacherIds) {
-    studentSetByTeacher.set(tid, new Set<string>());
+    enrollmentSetByTeacher.set(tid, new Set<string>());
+    trialSetByTeacher.set(tid, new Set<string>());
   }
 
   for (const enr of occupyingEnrollments) {
     if (!enr.teacherId) continue;
-    studentSetByTeacher.get(String(enr.teacherId))?.add(String(enr.studentId));
+    enrollmentSetByTeacher.get(String(enr.teacherId))?.add(String(enr.studentId));
   }
   for (const tr of activeTrials) {
-    studentSetByTeacher.get(String(tr.teacherId))?.add(String(tr.studentId));
+    trialSetByTeacher.get(String(tr.teacherId))?.add(String(tr.studentId));
   }
 
   for (const tid of teacherIds) {
-    const occupiedSet = studentSetByTeacher.get(tid) ?? new Set<string>();
     const maxStudents = Math.max(1, resolvedMaxMap.get(tid) ?? defaultMaxStudents);
+    const occupiedSet = new Set<string>(enrollmentSetByTeacher.get(tid) ?? []);
+    // Standalone trials only reserve a whole-teacher roster seat when the teacher is explicitly capped at maxStudents === 1.
+    // Under normal slot-based 1-on-1 scheduling (maxStudents > 1), trials lock only their exact time slot via Session overlap checks.
+    if (maxStudents === 1) {
+      for (const sid of trialSetByTeacher.get(tid) ?? []) {
+        occupiedSet.add(sid);
+      }
+    }
     const activeStudentsCount = occupiedSet.size;
     const isPairedWithViewer = Boolean(viewerStudentId && occupiedSet.has(viewerStudentId));
     const otherStudentsCount = isPairedWithViewer

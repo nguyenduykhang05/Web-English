@@ -8,6 +8,7 @@ import { env } from '../../../config/env.js';
 import { User } from '../../users/models/user.model.js';
 import { StudentProfile } from '../../students/models/studentProfile.model.js';
 import { Enrollment } from '../../enrollments/models/enrollment.model.js';
+import { Session } from '../../sessions/models/session.model.js';
 import { SessionLedger } from '../../ledger/models/sessionLedger.model.js';
 import { ProgressSnapshot } from '../../reports/models/progressSnapshot.model.js';
 import { Setting } from '../../settings/models/setting.model.js';
@@ -47,7 +48,7 @@ describe('Customer learning journey and official assessment integrity', () => {
   beforeEach(async () => {
     vi.restoreAllMocks();
     mockMailProvider.clearOutbox(); mockSmsProvider.clearOutbox();
-    for (const model of [User, StudentProfile, Enrollment, SessionLedger, ProgressSnapshot, Setting,
+    for (const model of [User, StudentProfile, Enrollment, Session, SessionLedger, ProgressSnapshot, Setting,
       Notification, AuditLog, Assessment, PlacementTest, PlacementSubmission, LearningPath]) {
       await model.collection.deleteMany({});
     }
@@ -272,5 +273,93 @@ describe('Customer learning journey and official assessment integrity', () => {
     const blocked = await request(app).post(`/api/v1/learning-paths/final-exams/${id}/retry-delivery`).set('Authorization', auth(outsider));
     expect(blocked.status).toBe(403);
     expect((await request(app).post(`/api/v1/learning-paths/final-exams/${id}/retry-delivery`).set('Authorization', auth(admin))).status).toBe(200);
+  });
+
+  it('keeps active learners on stage 3 while sessions or balance remain and scopes final exams to the current enrollment', async () => {
+    await StudentProfile.updateOne({ userId: student.id }, { placementStatus: 'graded' });
+    const milestones = buildPersonalizedMilestones({ scores, goal: 'ielts', currentCefr: 'B1', targetCefr: 'B2', totalSessions: 12 });
+    milestones[0].status = 'in_progress';
+    await LearningPath.create({ studentId: student.id, goalType: 'ielts', targetCefr: 'B2', title: 'Active path', milestones });
+
+    const firstEnrollment = await Enrollment.findOne({ studentId: student.id });
+    expect(firstEnrollment).toBeTruthy();
+
+    const upcomingSession = await Session.create({
+      studentId: student.id,
+      teacherId: teacher.id,
+      enrollmentId: firstEnrollment!._id,
+      title: 'Speaking Practice 1-1',
+      startAt: new Date(Date.now() + 3_600_000),
+      endAt: new Date(Date.now() + 7_200_000),
+      durationMinutes: 45,
+      status: 'scheduled',
+      isActive: true,
+      roomCode: 'room-journey-1',
+      joinUrl: 'https://meet.jit.si/room-journey-1',
+    });
+
+    const examId = await exam();
+
+    // 1. Active enrollment + upcoming session + assigned final exam -> stays on stage 3 (Học & luyện tập)
+    let res = await request(app).get('/api/v1/learning-paths/journey/me').set('Authorization', auth(student));
+    expect(res.status).toBe(200);
+    expect(res.body.data.stage).toBe(3);
+
+    // Also stays on stage 3 when no upcoming session exists but positive balance remains
+    await Session.updateOne({ _id: upcomingSession._id }, { status: 'completed', isActive: false });
+    const credit = await SessionLedger.create({
+      studentId: student.id,
+      enrollmentId: firstEnrollment!._id,
+      type: 'purchase',
+      delta: 2,
+      reason: 'Remaining package credits',
+    });
+    res = await request(app).get('/api/v1/learning-paths/journey/me').set('Authorization', auth(student));
+    expect(res.status).toBe(200);
+    expect(res.body.data.stage).toBe(3);
+
+    // 2. Once no upcoming sessions remain and balance <= 0 -> moves to stage 4 (Đánh giá cuối khóa)
+    await SessionLedger.deleteOne({ _id: credit._id });
+    res = await request(app).get('/api/v1/learning-paths/journey/me').set('Authorization', auth(student));
+    expect(res.status).toBe(200);
+    expect(res.body.data.stage).toBe(4);
+
+    // 3. Submit -> stage 4 (Chờ giáo viên đánh giá cuối khóa); grade PASS -> stage 5
+    await submit(examId);
+    res = await request(app).get('/api/v1/learning-paths/journey/me').set('Authorization', auth(student));
+    expect(res.status).toBe(200);
+    expect(res.body.data.stage).toBe(4);
+    expect(res.body.data.title).toBe('Chờ giáo viên đánh giá cuối khóa');
+
+    const gradeRes = await request(app).post(`/api/v1/learning-paths/final-exams/${examId}/grade`)
+      .set('Authorization', auth(teacher)).send({ ...grade, notifyEmail: false, notifySms: false });
+    expect(gradeRes.status).toBe(200);
+    res = await request(app).get('/api/v1/learning-paths/journey/me').set('Authorization', auth(student));
+    expect(res.status).toBe(200);
+    expect(res.body.data.stage).toBe(5);
+
+    // 4. Newer active enrollment with positive balance ignores older enrollment's final exam -> stage 3
+    await Enrollment.updateOne({ _id: firstEnrollment!._id }, { status: 'completed' });
+    const newerEnrollment = await Enrollment.create({
+      studentId: student.id,
+      teacherId: teacher.id,
+      courseId: new mongoose.Types.ObjectId(),
+      packageId: new mongoose.Types.ObjectId(),
+      status: 'active',
+      purchasedSessions: 12,
+      durationMinutes: 45,
+      validityDays: 90,
+      createdAt: new Date(Date.now() + 10_000),
+    });
+    await SessionLedger.create({
+      studentId: student.id,
+      enrollmentId: newerEnrollment._id,
+      type: 'purchase',
+      delta: 12,
+      reason: 'New package purchase',
+    });
+    res = await request(app).get('/api/v1/learning-paths/journey/me').set('Authorization', auth(student));
+    expect(res.status).toBe(200);
+    expect(res.body.data.stage).toBe(3);
   });
 });

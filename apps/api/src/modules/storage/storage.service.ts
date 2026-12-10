@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from 'fs/promises';
 import path from 'path';
 import { randomUUID } from 'crypto';
+import mongoose from 'mongoose';
 import { AppError } from '../../middleware/errorHandler.js';
 
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB strict cap
@@ -67,7 +68,7 @@ export interface StoredFileMeta {
 }
 
 export interface StorageService {
-  readonly kind: 'local' | 'mock';
+  readonly kind: 'local' | 'mock' | 'gridfs';
   putObject(input: {
     folder: string;
     originalName: string;
@@ -152,10 +153,75 @@ export class MockStorageService implements StorageService {
   }
 }
 
+export class GridFsStorageService implements StorageService {
+  readonly kind = 'gridfs' as const;
+
+  private getBucket() {
+    if (mongoose.connection.readyState !== 1 || !mongoose.connection.db) {
+      throw new AppError(503, 'STORAGE_UNAVAILABLE', 'Database storage is unavailable');
+    }
+    return new mongoose.mongo.GridFSBucket(mongoose.connection.db, {
+      bucketName: 'uploads',
+    });
+  }
+
+  async putObject(input: {
+    folder: string;
+    originalName: string;
+    mimeType: string;
+    buffer: Buffer;
+  }): Promise<StoredFileMeta> {
+    const { safeFolder, ext, normalizedMime } = validateUploadInput(input);
+    const filename = `${Date.now()}-${randomUUID().slice(0, 8)}${ext}`;
+    const key = path.posix.join(safeFolder, filename);
+    const originalName = path.basename(input.originalName);
+    const bucket = this.getBucket();
+
+    await new Promise<void>((resolve, reject) => {
+      const uploadStream = bucket.openUploadStream(key, {
+        metadata: {
+          originalName,
+          mimeType: normalizedMime,
+        },
+      });
+      uploadStream.on('error', reject);
+      uploadStream.on('finish', () => resolve());
+      uploadStream.end(input.buffer);
+    });
+
+    return {
+      key,
+      originalName,
+      mimeType: normalizedMime,
+      sizeBytes: input.buffer.byteLength,
+      url: `/api/v1/storage/files/${key}`,
+    };
+  }
+
+  async getObject(key: string): Promise<Buffer> {
+    if (key.includes('..') || path.isAbsolute(key)) {
+      throw new AppError(403, 'FORBIDDEN', 'Invalid storage key path');
+    }
+    const bucket = this.getBucket();
+    return new Promise<Buffer>((resolve, reject) => {
+      const chunks: Buffer[] = [];
+      const downloadStream = bucket.openDownloadStreamByName(key);
+      downloadStream.on('data', (chunk: Buffer) => chunks.push(chunk));
+      downloadStream.on('error', () => {
+        reject(new AppError(404, 'NOT_FOUND', 'Stored file not found'));
+      });
+      downloadStream.on('end', () => resolve(Buffer.concat(chunks)));
+    });
+  }
+}
+
 const localStorage = new LocalDiskStorageService();
 const mockStorage = new MockStorageService();
+const gridFsStorage = new GridFsStorageService();
 
 export function getStorageService(): StorageService {
   const mode = process.env.STORAGE_PROVIDER ?? (process.env.NODE_ENV === 'test' ? 'mock' : 'local');
-  return mode === 'mock' ? mockStorage : localStorage;
+  if (mode === 'mock') return mockStorage;
+  if (mode === 'gridfs') return gridFsStorage;
+  return localStorage;
 }

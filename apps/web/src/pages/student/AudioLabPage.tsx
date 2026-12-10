@@ -1587,8 +1587,10 @@ export default function AudioLabPage({
               )}
             </Panel>
           </div>
-          <details className="practice-picker listening-library">
-            <summary>{lang === 'vi' ? 'Chọn bài nghe' : 'Choose a listening lesson'}</summary>
+          <aside
+            className="listening-library space-y-4 p-4 rounded-[var(--radius-md)] border border-hairline bg-surface"
+            aria-label={lang === 'vi' ? 'Chọn bài nghe' : 'Choose a listening lesson'}
+          >
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-sm font-bold text-ink">
@@ -1627,15 +1629,11 @@ export default function AudioLabPage({
                     key={lesson.id}
                     type="button"
                     aria-pressed={active}
-                    onClick={(event) => {
+                    onClick={() => {
                       setSelectedLessonId(lesson.id);
                       setSegIdx(0);
                       setMp4Failed(false);
-                      const picker = event.currentTarget.closest('details');
-                      if (picker) {
-                        picker.open = false;
-                        picker.querySelector('summary')?.focus();
-                      }
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
                     }}
                     className={cn(
                       'w-full text-left rounded-2xl border overflow-hidden ui-transition cursor-pointer',
@@ -1714,7 +1712,7 @@ export default function AudioLabPage({
                 ))}
               </div>
             )}
-          </details>
+          </aside>
 
           <Link className="study-text-action" to="/student/lab?tab=ipa">
             {lang === 'vi' ? 'Tập phát âm' : 'Practise pronunciation'}

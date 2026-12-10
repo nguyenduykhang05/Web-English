@@ -9,6 +9,10 @@ export interface IHomeworkQuestion {
   correctAnswer?: string;
   pairs?: { left: string; right: string }[];
   maxPoints: number;
+  partNumber?: number;
+  partTitle?: string;
+  passage?: string;
+  wordBank?: string[];
 }
 
 export interface IHomework extends Document {
@@ -21,6 +25,7 @@ export interface IHomework extends Document {
   homeworkType: HomeworkType;
   skillFocus: SkillKey;
   difficultyCefr?: CefrLevel;
+  durationMinutes?: number;
   prompt: string;
   questions: IHomeworkQuestion[];
   maxScore: number;
@@ -58,6 +63,7 @@ const homeworkSchema = new Schema<IHomework>(
     },
     prompt: { type: String, required: true },
     difficultyCefr: { type: String, enum: ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'] },
+    durationMinutes: { type: Number },
     questions: {
       type: [
         {
@@ -74,6 +80,10 @@ const homeworkSchema = new Schema<IHomework>(
             type: [{ left: { type: String }, right: { type: String } }],
           },
           maxPoints: { type: Number, default: 10 },
+          partNumber: { type: Number },
+          partTitle: { type: String },
+          passage: { type: String },
+          wordBank: { type: [String] },
         },
       ],
       default: [],

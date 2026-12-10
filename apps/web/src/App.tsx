@@ -1,5 +1,5 @@
 import { Component, lazy, Suspense, type ErrorInfo, type ReactNode } from 'react';
-import { Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useSearchParams } from 'react-router-dom';
 import PublicLayout from './layout/PublicLayout';
 import AppShell from './layout/AppShell';
 import LandingPage from './pages/LandingPage';
@@ -14,12 +14,17 @@ import { ErrorNotice, LoadingSkeleton } from './components/ui/States';
 import { ToastViewport } from './components/ui/ToastViewport';
 
 const StudentDashboardPage = lazy(() => import('./pages/student/StudentDashboardPage'));
-const BookingPage = lazy(() => import('./pages/student/BookingPage'));
+const StudentDashboardShell = lazy(() => import('./components/student/StudentDashboardShell'));
+const StudentClassHubPage = lazy(() => import('./pages/student/StudentClassHubPage'));
+const StudentPracticeHubPage = lazy(() => import('./pages/student/StudentPracticeHubPage'));
+const StudentProfilePage = lazy(() => import('./pages/student/StudentProfilePage'));
+const StudentNotificationsPage = lazy(() => import('./pages/student/StudentNotificationsPage'));
+const StudentHistoryPage = lazy(() => import('./pages/student/StudentHistoryPage'));
+const HomeworkPage = lazy(() => import('./pages/student/HomeworkPage'));
 const LearningPathPage = lazy(() => import('./pages/student/LearningPathPage'));
 const ProgressPage = lazy(() => import('./pages/student/ProgressPage'));
-const HomeworkPage = lazy(() => import('./pages/student/HomeworkPage'));
-const VocabPracticePage = lazy(() => import('./pages/student/VocabPracticePage'));
-const AudioLabPage = lazy(() => import('./pages/student/AudioLabPage'));
+const StudentReviewHubPage = lazy(() => import('./pages/student/StudentReviewHubPage'));
+const GrammarRoadmapPage = lazy(() => import('./pages/student/GrammarRoadmapPage'));
 const BillingPage = lazy(() => import('./pages/student/BillingPage'));
 
 const TeacherDashboardPage = lazy(() => import('./pages/teacher/TeacherDashboardPage'));
@@ -43,6 +48,8 @@ const AdminSettingsPage = lazy(() => import('./pages/admin/AdminSettingsPage'));
 
 const ClassroomPage = lazy(() => import('./pages/classroom/ClassroomPage'));
 const PlacementExamRoomPage = lazy(() => import('./pages/student/PlacementExamRoomPage'));
+const HomeworkRoomPage = lazy(() => import('./pages/student/HomeworkRoomPage'));
+const ParentReportPage = lazy(() => import('./pages/public/ParentReportPage'));
 
 function PageFallback() {
   return (
@@ -85,6 +92,23 @@ function PublicHome() {
   return <WelcomePage />;
 }
 
+function LegacyHomeworkRedirect() {
+  const [params] = useSearchParams();
+  const tab = params.get('tab');
+  const lesson = params.get('lesson');
+  if (tab === 'vocab') return <Navigate to="/student/vocab" replace />;
+  if (tab === 'audio') {
+    return (
+      <Navigate
+        to={`/student/lab?tab=media${lesson ? `&lesson=${encodeURIComponent(lesson)}` : ''}`}
+        replace
+      />
+    );
+  }
+  if (tab === 'ipa') return <Navigate to="/student/lab?tab=ipa" replace />;
+  return <Navigate to="/student/booking?tab=homework" replace />;
+}
+
 export default function App() {
   return (
     <AppErrorBoundary>
@@ -95,6 +119,7 @@ export default function App() {
             <Route index element={<PublicHome />} />
             <Route path="families" element={<LandingPage />} />
             <Route path="auth/login" element={<LoginPage />} />
+            <Route path="login" element={<Navigate to="/auth/login" replace />} />
             <Route path="auth/register" element={<RegisterPage />} />
             <Route path="auth/forgot-password" element={<ForgotPasswordPage />} />
             <Route path="legal/privacy" element={<PrivacyPolicyPage />} />
@@ -105,13 +130,22 @@ export default function App() {
           {/* Student Portal */}
           <Route path="/student" element={<AppShell forcedRole="student" />}>
             <Route index element={<StudentDashboardPage />} />
-            <Route path="booking" element={<BookingPage />} />
+            <Route path="booking" element={<StudentClassHubPage />} />
             <Route path="path" element={<LearningPathPage />} />
-            <Route path="progress" element={<ProgressPage />} />
-            <Route path="homework" element={<HomeworkPage />} />
-            <Route path="vocab" element={<VocabPracticePage />} />
-            <Route path="lab" element={<AudioLabPage />} />
-            <Route path="billing" element={<BillingPage />} />
+            <Route path="homework" element={<LegacyHomeworkRedirect />} />
+            <Route path="vocab" element={<StudentReviewHubPage />} />
+            <Route path="lab" element={<StudentPracticeHubPage />} />
+            <Route path="grammar" element={<GrammarRoadmapPage />} />
+            <Route path="tools" element={<Navigate to="/student/lab?tab=tools" replace />} />
+            <Route element={<StudentDashboardShell />}>
+              <Route path="profile" element={<StudentProfilePage />} />
+              <Route path="progress" element={<ProgressPage inControlPanel />} />
+              <Route path="history" element={<StudentHistoryPage />} />
+              <Route path="notifications" element={<StudentNotificationsPage />} />
+              <Route path="billing" element={<BillingPage />} />
+              <Route path="account/homework" element={<HomeworkPage />} />
+              <Route path="account/plan" element={<LearningPathPage forcedTab="plan" embedded />} />
+            </Route>
           </Route>
 
           {/* Teacher Portal */}
@@ -140,6 +174,12 @@ export default function App() {
 
           {/* Standalone Secure Exam Room (Anti-Screenshot) */}
           <Route path="/placement/exam/:testId" element={<PlacementExamRoomPage />} />
+
+          {/* Standalone Full-Page Homework Room */}
+          <Route path="/homework/:homeworkId" element={<HomeworkRoomPage />} />
+
+          {/* Read-only Parent / Guardian Progress Portal */}
+          <Route path="/parent/:token" element={<ParentReportPage />} />
 
           {/* Fallback */}
           <Route element={<PublicLayout />}>

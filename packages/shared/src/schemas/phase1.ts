@@ -120,6 +120,8 @@ export const CreateCouponSchema = z.object({
   isActive: z.boolean().default(true),
 });
 
+export const PreferredPeriodEnum = z.enum(['any', 'morning', 'afternoon', 'evening']);
+
 export const CreateEnrollmentSchema = z.object({
   studentId: z.string().trim().min(1).optional(),
   packageId: z.string().trim().min(1),
@@ -127,11 +129,33 @@ export const CreateEnrollmentSchema = z.object({
   couponCode: z.string().trim().max(40).toUpperCase().optional(),
   paymentMethod: z.enum(['mock', 'manual_bank_transfer', 'vnpay_sandbox']).optional(),
   notes: z.string().trim().max(500).optional(),
+  autoSchedule: z.boolean().optional(),
+  sessionsPerWeek: z.number().int().min(1).max(7).optional(),
+  preferredPeriod: PreferredPeriodEnum.optional(),
+});
+
+export const AutoScheduleEnrollmentSchema = z.object({
+  sessionsPerWeek: z.number().int().min(1).max(7).default(2),
+  preferredPeriod: PreferredPeriodEnum.default('any'),
+  startFrom: z.string().datetime().optional(),
 });
 
 export const ConfirmManualPaymentSchema = z.object({
   transactionRef: z.string().trim().min(1).max(120).optional(),
   paidAmountVnd: z.number().int().min(0).optional(),
+  notes: z.string().trim().max(500).optional(),
+});
+
+export const SubmitPaymentProofSchema = z.object({
+  payerName: z.string().trim().min(2).max(120),
+  payerPhone: z.string().trim().min(8).max(24),
+  receiptEmail: z.string().trim().email().max(160),
+  transactionRef: z.string().trim().max(120).optional(),
+  proofFileUrl: z.string().trim().max(400).optional(),
+  proofFileName: z.string().trim().max(200).optional(),
+  needOfficialReceipt: z.boolean().optional(),
+  receiptEntityName: z.string().trim().max(160).optional(),
+  taxOrIdNumber: z.string().trim().max(40).optional(),
   notes: z.string().trim().max(500).optional(),
 });
 
@@ -160,6 +184,9 @@ export type CreateCourseInput = z.infer<typeof CreateCourseSchema>;
 export type CreateCoursePackageInput = z.infer<typeof CreateCoursePackageSchema>;
 export type CreateCouponInput = z.infer<typeof CreateCouponSchema>;
 export type CreateEnrollmentInput = z.infer<typeof CreateEnrollmentSchema>;
+export type AutoScheduleEnrollmentInput = z.infer<typeof AutoScheduleEnrollmentSchema>;
+export type PreferredPeriod = z.infer<typeof PreferredPeriodEnum>;
 export type ConfirmManualPaymentInput = z.infer<typeof ConfirmManualPaymentSchema>;
+export type SubmitPaymentProofInput = z.infer<typeof SubmitPaymentProofSchema>;
 export type FreezeEnrollmentInput = z.infer<typeof FreezeEnrollmentSchema>;
 export type LedgerEntryType = z.infer<typeof LedgerEntryTypeEnum>;

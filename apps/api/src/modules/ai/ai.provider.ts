@@ -190,18 +190,27 @@ export class MockAIProvider implements AIProvider {
           },
         };
 
-      case 'session_summary':
+      case 'session_summary': {
+        const notesCount = Number(ctx.quickNotesCount ?? 0);
+        const promptSnippet = input.anonymizedPrompt.trim().slice(0, 260);
         return {
           model: 'mock-session-summarizer-v1',
           tokenEstimate: estimateTokens(input.anonymizedPrompt),
-          summary: `Tóm tắt buổi học (${String(ctx.quickNotesCount ?? 0)} ghi chú): Học viên tương tác tích cực, cần ôn tập lại các mẫu câu sửa lỗi từ buổi học trước khi vào buổi kế tiếp.`,
+          summary:
+            notesCount > 0
+              ? `Tóm tắt buổi học (${notesCount} ghi chú trên lớp): Học viên tương tác tốt, đã luyện theo nội dung buổi học và cần ôn kỹ các lỗi sửa trực tiếp trong lớp.`
+              : `Tóm tắt buổi học: Học viên tham gia đầy đủ, giao tiếp tích cực; cần ôn lại mẫu câu trọng tâm trước khi vào buổi kế tiếp.`,
           structured: {
-            draftSummary: input.anonymizedPrompt.slice(0, 260),
-            strengths: ['Chủ động đặt câu hỏi', 'Phát triển ý rõ ràng'],
-            weaknesses: ['Cần giữ nhịp phát âm âm cuối khi nói nhanh'],
-            nextFocus: 'Ôn lại toàn bộ quick notes và thực hành 2 phút ghi âm phản xạ.',
+            draftSummary:
+              promptSnippet ||
+              'Học viên hoàn thành tốt các nội dung chính trong buổi học 1-1 và có phản hồi tích cực.',
+            strengths: ['Chủ động tương tác cùng giảng viên', 'Tiếp thu nhanh mẫu câu mới và áp dụng được ngay'],
+            weaknesses: ['Cần giữ nhịp phát âm âm cuối rõ ràng hơn khi nói câu dài'],
+            nextFocus: 'Ôn lại toàn bộ ghi chú buổi học và thực hành 3 phút nói theo chủ đề vừa học.',
+            homeworkSuggestion: 'Ghi âm 1 đoạn 60–90 giây tóm tắt nội dung buổi học và ôn lại 5 từ/cấu trúc mới.',
           },
         };
+      }
 
       case 'weakness_analysis':
         return {

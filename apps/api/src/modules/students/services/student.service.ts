@@ -14,7 +14,14 @@ import { buildCsvDocument } from '../../../utils/csv.js';
 import { User } from '../../users/models/user.model.js';
 import { StudentProfile, type IStudentProfile } from '../models/studentProfile.model.js';
 import { PlacementSubmission } from '../../learningPaths/models/placementSubmission.model.js';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { env } from '../../../config/env.js';
+import { Course } from '../../courses/models/course.model.js';
+import { CoursePackage } from '../../courses/models/coursePackage.model.js';
+import { getEnrollmentBalance } from '../../ledger/services/ledger.service.js';
+import { LearningPath } from '../../learningPaths/models/learningPath.model.js';
+import { SessionReport } from '../../reports/models/sessionReport.model.js';
+import { Session } from '../../sessions/models/session.model.js';
 import { applyStudentSkillUpdate } from '../../reports/services/skillMastery.helper.js';
 import { hasExplicitGoalTarget } from '../../learningPaths/services/personalization.helper.js';
 import { loadLearningContext, measuredSkills } from '../../learningPaths/services/learningEvidence.service.js';
@@ -351,4 +358,173 @@ export async function exportStudentsCsv(actor: { id: string; role: UserRole }): 
   ]);
 
   return buildCsvDocument(header, rows);
+}
+
+/**
+ * Generates or rotates a read-only parent/guardian share token for a student's progress report.
+ */
+export async function generateGuardianAccessLink(
+  studentUserId: string,
+  rotate: boolean,
+  actor: { id: string; role: UserRole; ip?: string },
+) {
+  if (actor.role !== 'admin' && !(actor.role === 'student' && actor.id === studentUserId)) {
+    throw new AppError(403, 'FORBIDDEN', 'Bạn không có quyền tạo liên kết phụ huynh cho học viên này');
+  }
+
+  let profile = await StudentProfile.findOne({ userId: studentUserId });
+  if (!profile) {
+    profile = await StudentProfile.create({ userId: studentUserId });
+  }
+
+  if (rotate || !profile.guardianAccessToken) {
+    profile.guardianAccessToken = randomBytes(24).toString('hex');
+    await profile.save();
+    await AuditLog.create({
+      actorId: actor.id,
+      action: 'student.guardian_link_generated',
+      entity: 'StudentProfile',
+      entityId: String(profile._id),
+      after: { studentUserId, rotated: rotate },
+      ip: actor.ip,
+    });
+  }
+
+  return {
+    token: profile.guardianAccessToken,
+    shareUrl: `${env.WEB_URL}/parent/${profile.guardianAccessToken}`,
+  };
+}
+
+/**
+ * Public read-only parent/guardian dashboard view gated by unguessable 48-hex-char token.
+ */
+export async function getPublicParentReportByToken(token: string) {
+  const clean = token.trim();
+  if (!/^[a-f0-9]{32,128}$/i.test(clean)) {
+    throw new AppError(404, 'NOT_FOUND', 'Liên kết báo cáo phụ huynh không hợp lệ');
+  }
+
+  const profile = await StudentProfile.findOne({ guardianAccessToken: clean })
+    .select('userId currentCefr skillScores weaknesses goal isMinor guardian')
+    .lean();
+  if (!profile) {
+    throw new AppError(404, 'NOT_FOUND', 'Liên kết báo cáo phụ huynh không tồn tại hoặc đã bị đổi');
+  }
+
+  const studentId = String(profile.userId);
+  const [studentUser, path, enrollments, sessions, reports] = await Promise.all([
+    User.findById(studentId).select('fullName timezone').lean(),
+    LearningPath.findOne({ studentId }).sort({ createdAt: -1 }).lean(),
+    Enrollment.find({ studentId, status: { $in: ['active', 'paused', 'completed'] } })
+      .sort({ createdAt: -1 })
+      .limit(6)
+      .lean(),
+    Session.find({ studentId }).sort({ startAt: -1 }).limit(100).lean(),
+    SessionReport.find({ studentId }).sort({ submittedAt: -1 }).limit(8).lean(),
+  ]);
+
+  if (!studentUser) {
+    throw new AppError(404, 'NOT_FOUND', 'Student not found');
+  }
+
+  const teacherIds = Array.from(
+    new Set([
+      ...enrollments.map((e) => (e.teacherId ? String(e.teacherId) : '')),
+      ...sessions.map((s) => String(s.teacherId)),
+      ...reports.map((r) => String(r.teacherId)),
+    ].filter(Boolean)),
+  );
+  const courseIds = Array.from(new Set(enrollments.map((e) => String(e.courseId))));
+  const packageIds = Array.from(new Set(enrollments.map((e) => String(e.packageId))));
+
+  const [teachers, courses, packages] = await Promise.all([
+    teacherIds.length > 0 ? User.find({ _id: { $in: teacherIds } }).select('fullName').lean() : Promise.resolve([]),
+    courseIds.length > 0 ? Course.find({ _id: { $in: courseIds } }).select('title').lean() : Promise.resolve([]),
+    packageIds.length > 0 ? CoursePackage.find({ _id: { $in: packageIds } }).select('name').lean() : Promise.resolve([]),
+  ]);
+  const teacherMap = new Map(teachers.map((t) => [String(t._id), t.fullName]));
+  const courseMap = new Map(courses.map((c) => [String(c._id), c.title]));
+  const packageMap = new Map(packages.map((p) => [String(p._id), p.name]));
+
+  const context = await loadLearningContext(studentId);
+  const observed = measuredSkills(context);
+
+  const now = new Date();
+  const upcomingSessions = sessions
+    .filter((s) => (s.status === 'scheduled' || s.status === 'in_progress') && s.isActive && s.endAt > now)
+    .sort((a, b) => a.startAt.getTime() - b.startAt.getTime())
+    .slice(0, 6)
+    .map((s) => ({
+      id: String(s._id),
+      title: s.title,
+      teacherName: teacherMap.get(String(s.teacherId)) ?? 'Giảng viên 1-1',
+      startAt: s.startAt,
+      endAt: s.endAt,
+      durationMinutes: s.durationMinutes,
+      status: s.status,
+    }));
+
+  const completedCount = sessions.filter((s) => s.status === 'completed').length;
+  const missedCount = sessions.filter(
+    (s) => s.status === 'no_show_student' || s.status.startsWith('cancelled_by_student'),
+  ).length;
+  const scheduledCount = sessions.filter((s) => s.status === 'scheduled' || s.status === 'in_progress').length;
+  const totalStudyMinutes = sessions
+    .filter((s) => s.status === 'completed')
+    .reduce((sum, s) => sum + (s.durationMinutes || 45), 0);
+
+  const enrollmentSummaries = await Promise.all(
+    enrollments.map(async (e) => ({
+      id: String(e._id),
+      courseTitle: courseMap.get(String(e.courseId)) ?? 'Khóa học 1-1',
+      packageName: packageMap.get(String(e.packageId)) ?? 'Gói 1-1',
+      teacherName: e.teacherId ? teacherMap.get(String(e.teacherId)) : undefined,
+      status: e.status,
+      purchasedSessions: e.purchasedSessions,
+      remainingSessions: await getEnrollmentBalance(String(e._id)),
+      expiresAt: e.expiresAt,
+    })),
+  );
+
+  return {
+    studentName: studentUser.fullName,
+    timezone: studentUser.timezone || 'Asia/Ho_Chi_Minh',
+    guardianName: profile.guardian?.fullName,
+    currentCefr: context.evidence.some((i) => i.eligible && i.level) ? profile.currentCefr ?? null : null,
+    targetCefr: path?.targetCefr ?? null,
+    goal: profile.goal,
+    paceStatus: path?.paceStatus ?? null,
+    measuredSkills: observed,
+    skillScores: Object.fromEntries(
+      ['listening', 'speaking', 'reading', 'writing', 'vocabulary', 'grammar', 'pronunciation'].map(
+        (skill) => [
+          skill,
+          observed.includes(skill as typeof observed[number])
+            ? profile.skillScores[skill as typeof observed[number]] ?? 0
+            : 0,
+        ],
+      ),
+    ),
+    weaknesses: profile.weaknesses ?? [],
+    attendance: {
+      completed: completedCount,
+      missed: missedCount,
+      scheduled: scheduledCount,
+      totalStudyMinutes,
+    },
+    upcomingSessions,
+    enrollments: enrollmentSummaries,
+    recentReports: reports.map((r) => ({
+      id: String(r._id),
+      sessionId: String(r.sessionId),
+      teacherName: teacherMap.get(String(r.teacherId)) ?? 'Giảng viên 1-1',
+      summary: r.summary,
+      strengths: r.strengths,
+      weaknesses: r.weaknesses,
+      nextFocus: r.nextFocus,
+      homeworkSuggestion: r.homeworkSuggestion,
+      submittedAt: r.submittedAt,
+    })),
+  };
 }

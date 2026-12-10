@@ -171,8 +171,8 @@ export function TeacherPlacementGradingModal({
   };
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="Đánh giá đầu vào của học viên" className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/70 backdrop-blur-xs overflow-y-auto">
-      <div className="relative w-full max-w-2xl rounded-3xl bg-surface border border-hairline shadow-2xl p-6 space-y-5 my-auto max-h-[92vh] overflow-y-auto text-xs">
+    <div role="dialog" aria-modal="true" aria-label="Đánh giá đầu vào của học viên" className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[var(--modal-backdrop)] overflow-y-auto">
+      <div className="relative w-full max-w-2xl rounded-[12px] bg-surface border border-hairline shadow-[0_24px_48px_rgba(0,0,0,0.45)] p-6 space-y-5 my-auto max-h-[92vh] overflow-y-auto text-xs">
         {/* Header */}
         <div className="flex items-start justify-between border-b border-hairline pb-3">
           <div className="space-y-1">

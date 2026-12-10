@@ -111,7 +111,7 @@ export async function getBookingPolicies(): Promise<BookingPolicies> {
     lowRatingAlertThreshold: readNumericField(map, 'policies.lowRatingAlertThreshold', 'rating', 2),
     defaultMaxStudentsPerTeacher: Math.max(
       1,
-      Math.round(readNumericField(map, 'policies.defaultMaxStudentsPerTeacher', 'count', 1)),
+      Math.round(readNumericField(map, 'policies.defaultMaxStudentsPerTeacher', 'count', 20)),
     ),
     enrollmentHoldMinutes: Math.max(
       5,

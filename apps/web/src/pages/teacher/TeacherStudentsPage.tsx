@@ -80,6 +80,12 @@ export default function TeacherStudentsPage() {
   const [homeworkGrade, setHomeworkGrade] = useState(0);
   const [homeworkFeedback, setHomeworkFeedback] = useState('');
   const [generatingAiEx, setGeneratingAiEx] = useState(false);
+  const [aiPathBusy, setAiPathBusy] = useState(false);
+  const [aiWeaknessBusy, setAiWeaknessBusy] = useState(false);
+  const [aiWeaknessReport, setAiWeaknessReport] = useState<{
+    summary: string;
+    focusAreas: string[];
+  } | null>(null);
 
   const [assignModalOpen, setAssignModalOpen] = useState(false);
   const [hwTitle, setHwTitle] = useState('');
@@ -591,31 +597,104 @@ export default function TeacherStudentsPage() {
               Danh sách chặng &amp; Đề xuất chờ duyệt
             </h2>
             {liveStudent && (
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={generatingPath}
-                onClick={async () => {
-                  setGeneratingPath(true);
-                  const response = await apiJson<ApiLearningPathDto>(
-                    '/api/v1/learning-paths/generate',
-                    {
+              <div className="flex flex-wrap items-center gap-2 mt-2 mb-3">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={generatingPath}
+                  onClick={async () => {
+                    setGeneratingPath(true);
+                    const response = await apiJson<ApiLearningPathDto>(
+                      '/api/v1/learning-paths/generate',
+                      {
+                        method: 'POST',
+                        body: JSON.stringify({ studentId: liveStudent.userId }),
+                      },
+                    );
+                    setGeneratingPath(false);
+                    if (response.ok) setLivePath(response.data);
+                    pushToast({
+                      tone: response.ok ? 'success' : 'danger',
+                      title: response.ok
+                        ? 'Đã tạo lộ trình theo mục tiêu hiện tại; các chặng chờ giáo viên duyệt'
+                        : 'Không tạo được đề xuất lộ trình',
+                    });
+                  }}
+                >
+                  {generatingPath ? 'Đang rà soát…' : 'Đề xuất lại theo mục tiêu hiện tại'}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={aiPathBusy}
+                  onClick={async () => {
+                    setAiPathBusy(true);
+                    const res = await apiJson('/api/v1/ai/path-proposal', {
+                      method: 'POST',
+                      body: JSON.stringify({
+                        studentId: liveStudent.userId,
+                        focusGoal: liveStudent.goal?.goalType,
+                      }),
+                    });
+                    setAiPathBusy(false);
+                    pushToast({
+                      tone: res.ok ? 'success' : 'danger',
+                      title: res.ok
+                        ? 'AI đã đề xuất thêm chặng bổ sung chờ duyệt'
+                        : 'Chưa tạo được đề xuất AI',
+                      description: res.ok ? undefined : res.message,
+                    });
+                    if (res.ok) await loadStudentWorkspace(liveStudent.userId);
+                  }}
+                >
+                  <Sparkles className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+                  <span>{aiPathBusy ? 'AI đang đề xuất...' : 'AI đề xuất chặng bổ sung'}</span>
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={aiWeaknessBusy}
+                  onClick={async () => {
+                    setAiWeaknessBusy(true);
+                    const res = await apiJson<{
+                      summary: string;
+                      result?: { focusAreas?: string[] };
+                    }>('/api/v1/ai/weakness-analysis', {
                       method: 'POST',
                       body: JSON.stringify({ studentId: liveStudent.userId }),
-                    },
-                  );
-                  setGeneratingPath(false);
-                  if (response.ok) setLivePath(response.data);
-                  pushToast({
-                    tone: response.ok ? 'success' : 'danger',
-                    title: response.ok
-                      ? 'Đã tạo lộ trình theo mục tiêu hiện tại; các chặng chờ giáo viên duyệt'
-                      : 'Không tạo được đề xuất lộ trình',
-                  });
-                }}
-              >
-                {generatingPath ? 'Đang rà soát…' : 'Đề xuất lại theo mục tiêu hiện tại'}
-              </Button>
+                    });
+                    setAiWeaknessBusy(false);
+                    if (!res.ok) {
+                      pushToast({
+                        tone: 'danger',
+                        title: 'Chưa chạy được phân tích điểm yếu AI',
+                        description: res.message,
+                      });
+                      return;
+                    }
+                    setAiWeaknessReport({
+                      summary: res.data.summary,
+                      focusAreas: Array.isArray(res.data.result?.focusAreas)
+                        ? res.data.result.focusAreas
+                        : [],
+                    });
+                  }}
+                >
+                  <span>{aiWeaknessBusy ? 'Đang phân tích...' : 'AI phân tích lỗi lặp lại'}</span>
+                </Button>
+              </div>
+            )}
+
+            {aiWeaknessReport && (
+              <div className="mb-3 p-3 rounded-[var(--radius-md)] border border-hairline bg-subtle text-xs space-y-1">
+                <strong className="text-ink block">Phân tích lỗi lặp lại từ AI</strong>
+                <p className="text-ink-secondary">{aiWeaknessReport.summary}</p>
+                {aiWeaknessReport.focusAreas.length > 0 && (
+                  <p className="text-accent">
+                    Trọng tâm gợi ý: {aiWeaknessReport.focusAreas.join(' · ')}
+                  </p>
+                )}
+              </div>
             )}
 
             {hasToken && !livePath ? (

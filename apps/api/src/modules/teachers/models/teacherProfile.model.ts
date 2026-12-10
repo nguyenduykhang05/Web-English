@@ -55,7 +55,7 @@ const teacherProfileSchema = new Schema<ITeacherProfile>(
     languages: { type: [String], default: ['English'] },
     introVideoUrl: { type: String },
     payPerSessionVnd: { type: Number, default: 260000 },
-    maxStudents: { type: Number, default: 1 },
+    maxStudents: { type: Number, default: 20 },
     timezone: { type: String, default: 'Asia/Ho_Chi_Minh' },
     weeklyAvailability: {
       type: [

@@ -50,7 +50,7 @@ export async function generateJaasToken(
         moderator: isTeacher,
       },
       features: {
-        recording: false,
+        recording: env.JAAS_RECORDING_ENABLED,
         livestreaming: false,
         'screen-sharing': true,
       },

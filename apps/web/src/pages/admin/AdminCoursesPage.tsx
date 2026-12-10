@@ -2,7 +2,7 @@ import { SectionBanner } from '@/components/ui/SectionBanner';
 import { useEffect, useState, type FormEvent } from 'react';
 import { BookOpen, GraduationCap, PackagePlus } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { apiJson, ensureAdminSession, type ApiCourseDto } from '@/lib/apiClient';
+import { apiJson, ensureAdminSession, type ApiCourseDto, type ApiCourseSyllabusUnitDto } from '@/lib/apiClient';
 import { formatVND } from '@/lib/utils';
 import { useUIStore } from '@/stores/useUIStore';
 import { Badge } from '@/components/ui/Badge';
@@ -40,6 +40,51 @@ export default function AdminCoursesPage() {
   const [pkgValidity, setPkgValidity] = useState(90);
   const [pkgPrice, setPkgPrice] = useState(6000000);
   const [submittingPkg, setSubmittingPkg] = useState(false);
+
+  // Syllabus Units editor modal
+  const [syllabusCourse, setSyllabusCourse] = useState<ApiCourseDto | null>(null);
+  const [syllabusDraft, setSyllabusDraft] = useState<ApiCourseSyllabusUnitDto[]>([]);
+  const [savingSyllabus, setSavingSyllabus] = useState(false);
+
+  const openSyllabusEditor = (course: ApiCourseDto) => {
+    setSyllabusCourse(course);
+    setSyllabusDraft(
+      course.syllabusUnits && course.syllabusUnits.length > 0
+        ? course.syllabusUnits.map((u) => ({ ...u }))
+        : [{ unitNumber: 1, title: 'Buổi 1: Đánh giá nền & mục tiêu', skillFocus: 'speaking', summary: '' }],
+    );
+  };
+
+  const handleSaveSyllabus = async () => {
+    if (!syllabusCourse) return;
+    const cleaned = syllabusDraft
+      .filter((u) => u.title.trim().length > 0)
+      .map((u, idx) => ({
+        unitNumber: idx + 1,
+        title: u.title.trim(),
+        skillFocus: u.skillFocus || undefined,
+        summary: u.summary?.trim() || undefined,
+        materialUrl: u.materialUrl?.trim() || undefined,
+        homeworkHint: u.homeworkHint?.trim() || undefined,
+      }));
+    setSavingSyllabus(true);
+    const res = await apiJson(`/api/v1/courses/${syllabusCourse.id ?? syllabusCourse._id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ syllabusUnits: cleaned }),
+    });
+    setSavingSyllabus(false);
+    if (!res.ok) {
+      pushToast({ tone: 'danger', title: 'Chưa lưu được giáo trình', description: res.message });
+      return;
+    }
+    pushToast({
+      tone: 'success',
+      title: `Đã lưu ${cleaned.length} bài giáo trình theo buổi`,
+      description: syllabusCourse.title,
+    });
+    setSyllabusCourse(null);
+    await loadCoursesAndPackages();
+  };
 
   const loadCoursesAndPackages = async () => {
     await ensureAdminSession();
@@ -185,10 +230,10 @@ export default function AdminCoursesPage() {
         </Panel>
 
         <Panel className="p-4">
-          <div className="text-xs font-semibold text-purple-600 dark:text-purple-400">
+          <div className="text-xs font-medium text-ink-secondary">
             {lang === 'vi' ? 'Thời hạn tối đa' : 'Max Package Validity'}
           </div>
-          <div className="text-2xl font-extrabold text-purple-600 dark:text-purple-400 mt-1.5">
+          <div className="text-2xl font-semibold text-ink mt-1.5">
             {packagesList.length
               ? Math.max(...packagesList.map((pkg) => pkg.validityDays)) +
                 (lang === 'vi' ? ' ngày' : ' days')
@@ -241,10 +286,19 @@ export default function AdminCoursesPage() {
               </div>
 
               <div className="mt-3 pt-3 border-t border-hairline/60 flex items-center justify-between text-xs text-ink-muted">
-                <span className="font-mono">{c.packages?.length ?? 0} gói học đi kèm</span>
+                <span className="font-mono">
+                  {c.packages?.length ?? 0} gói học · {c.syllabusUnits?.length ?? 0} bài giáo trình
+                </span>
                 <span className="font-semibold text-accent">{c.targetAudience}</span>
               </div>
               <div className="mt-4 flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => openSyllabusEditor(c)}
+                >
+                  Giáo trình theo buổi
+                </Button>
                 <Button
                   size="sm"
                   variant="secondary"
@@ -337,6 +391,147 @@ export default function AdminCoursesPage() {
           void loadCoursesAndPackages();
         }}
       />
+
+      {/* Syllabus Units Editor Modal */}
+      {syllabusCourse && (
+        <Modal
+          open={Boolean(syllabusCourse)}
+          onClose={() => setSyllabusCourse(null)}
+          title={`Giáo trình theo buổi — ${syllabusCourse.title}`}
+          subtitle="Thiết lập nội dung, kỹ năng trọng tâm, tài liệu và bài tập gợi ý cho từng buổi 1-1."
+          maxWidthClass="max-w-2xl"
+        >
+          <div className="space-y-3 max-h-[65vh] overflow-y-auto pr-1">
+            {syllabusDraft.map((unit, idx) => (
+              <div
+                key={idx}
+                className="p-3 rounded-lg border border-hairline bg-subtle/40 space-y-2 text-xs"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <strong className="text-ink">Buổi #{idx + 1}</strong>
+                  <button
+                    type="button"
+                    className="text-ink-muted hover:text-red-500 cursor-pointer"
+                    onClick={() => setSyllabusDraft((prev) => prev.filter((_, i) => i !== idx))}
+                  >
+                    Xóa buổi
+                  </button>
+                </div>
+                <div className="grid sm:grid-cols-3 gap-2">
+                  <input
+                    type="text"
+                    value={unit.title}
+                    onChange={(e) =>
+                      setSyllabusDraft((prev) =>
+                        prev.map((item, i) => (i === idx ? { ...item, title: e.target.value } : item)),
+                      )
+                    }
+                    placeholder="Tên bài học buổi này..."
+                    className="sm:col-span-2 h-8 px-2.5 rounded border border-hairline bg-surface text-ink"
+                  />
+                  <select
+                    value={unit.skillFocus ?? 'speaking'}
+                    onChange={(e) =>
+                      setSyllabusDraft((prev) =>
+                        prev.map((item, i) =>
+                          i === idx
+                            ? {
+                                ...item,
+                                skillFocus: e.target.value as ApiCourseSyllabusUnitDto['skillFocus'],
+                              }
+                            : item,
+                        ),
+                      )
+                    }
+                    className="h-8 px-2 rounded border border-hairline bg-surface text-ink"
+                  >
+                    <option value="speaking">Speaking</option>
+                    <option value="listening">Listening</option>
+                    <option value="reading">Reading</option>
+                    <option value="writing">Writing</option>
+                    <option value="grammar">Grammar</option>
+                    <option value="vocabulary">Vocabulary</option>
+                    <option value="pronunciation">Pronunciation</option>
+                  </select>
+                </div>
+                <input
+                  type="text"
+                  value={unit.summary ?? ''}
+                  onChange={(e) =>
+                    setSyllabusDraft((prev) =>
+                      prev.map((item, i) => (i === idx ? { ...item, summary: e.target.value } : item)),
+                    )
+                  }
+                  placeholder="Mục tiêu / nội dung chính của buổi học..."
+                  className="w-full h-8 px-2.5 rounded border border-hairline bg-surface text-ink"
+                />
+                <div className="grid sm:grid-cols-2 gap-2">
+                  <input
+                    type="url"
+                    value={unit.materialUrl ?? ''}
+                    onChange={(e) =>
+                      setSyllabusDraft((prev) =>
+                        prev.map((item, i) =>
+                          i === idx ? { ...item, materialUrl: e.target.value } : item,
+                        ),
+                      )
+                    }
+                    placeholder="Link slide/PDF giáo trình (https://...)"
+                    className="h-8 px-2.5 rounded border border-hairline bg-surface text-ink"
+                  />
+                  <input
+                    type="text"
+                    value={unit.homeworkHint ?? ''}
+                    onChange={(e) =>
+                      setSyllabusDraft((prev) =>
+                        prev.map((item, i) =>
+                          i === idx ? { ...item, homeworkHint: e.target.value } : item,
+                        ),
+                      )
+                    }
+                    placeholder="Gợi ý bài tập về nhà"
+                    className="h-8 px-2.5 rounded border border-hairline bg-surface text-ink"
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-hairline mt-3">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() =>
+                setSyllabusDraft((prev) => [
+                  ...prev,
+                  {
+                    unitNumber: prev.length + 1,
+                    title: `Buổi ${prev.length + 1}: `,
+                    skillFocus: 'speaking',
+                    summary: '',
+                  },
+                ])
+              }
+            >
+              + Thêm buổi học
+            </Button>
+            <div className="flex items-center gap-2">
+              <Button type="button" variant="secondary" size="sm" onClick={() => setSyllabusCourse(null)}>
+                Đóng
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                disabled={savingSyllabus}
+                onClick={() => void handleSaveSyllabus()}
+              >
+                {savingSyllabus ? 'Đang lưu...' : 'Lưu giáo trình'}
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
       {/* Create Package Modal */}
       <Modal
         open={createPkgOpen}

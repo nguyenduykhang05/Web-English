@@ -10,6 +10,8 @@ export interface NotifyUserInput {
   type: NotificationType;
   title: string;
   body: string;
+  html?: string;
+  ccEmails?: string[];
   dedupeKey?: string;
   referenceType?: string;
   referenceId?: string;
@@ -67,15 +69,39 @@ export async function dispatchNotificationSideEffects(
 
   if (input.sendEmail) {
     const user = await User.findById(input.userId).select('email fullName').lean();
+    const mailProvider = getMailProvider();
+    let deliveredAny = false;
+    const sentSet = new Set<string>();
+
     if (user?.email) {
-      const sent = await getMailProvider().sendMail({
+      const normalized = user.email.trim().toLowerCase();
+      sentSet.add(normalized);
+      const sent = await mailProvider.sendMail({
         to: user.email,
         subject: `[WebEnglish 1-1] ${input.title}`,
         text: `${input.title}\n\n${input.body}`,
+        html: input.html,
       });
-      if (sent.delivered) {
-        await Notification.updateOne({ _id: notificationId }, { $set: { emailSent: true } });
+      if (sent.delivered) deliveredAny = true;
+    }
+
+    if (input.ccEmails && input.ccEmails.length > 0) {
+      for (const rawCc of input.ccEmails) {
+        const cc = rawCc?.trim();
+        if (!cc || sentSet.has(cc.toLowerCase())) continue;
+        sentSet.add(cc.toLowerCase());
+        const ccRes = await mailProvider.sendMail({
+          to: cc,
+          subject: `[WebEnglish 1-1 · Phụ huynh] ${input.title}`,
+          text: `${input.title}\n\n${input.body}`,
+          html: input.html,
+        });
+        if (ccRes.delivered) deliveredAny = true;
       }
+    }
+
+    if (deliveredAny) {
+      await Notification.updateOne({ _id: notificationId }, { $set: { emailSent: true } });
     }
   }
 }

@@ -1,0 +1,241 @@
+/* ==========================================================================
+   Bảng Điều Khiển Học Viên — Clean 2-Column Editorial Control Panel
+   Uses 100% design-system.css tokens. Compatible with Light & Dark modes.
+   ========================================================================== */
+
+.scp-layout {
+  display: grid;
+  grid-template-columns: 244px minmax(0, 1fr);
+  gap: 28px;
+  align-items: start;
+}
+
+.scp-rail {
+  position: sticky;
+  top: 80px;
+  border-right: 1px solid var(--border);
+  padding-right: 16px;
+}
+
+.scp-rail-heading {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  padding: 4px 12px 12px;
+  margin: 0;
+}
+
+.scp-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.scp-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  text-decoration: none;
+  line-height: 1.35;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.scp-nav-item svg {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  transition: color 0.14s ease;
+}
+
+.scp-nav-item:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.scp-nav-item:hover svg {
+  color: var(--text-primary);
+}
+
+.scp-nav-item.is-active {
+  background: var(--primary-subtle);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.scp-nav-item.is-active svg {
+  color: var(--accent-text);
+}
+
+.scp-content {
+  min-width: 0;
+}
+
+/* Shared clean Editorial surfaces inside control panel pages */
+.scp-panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+.scp-section {
+  padding: 20px 24px;
+}
+
+.scp-section + .scp-section {
+  border-top: 1px solid var(--border);
+}
+
+.scp-filter-box {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.scp-filter-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.scp-filter-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.scp-filter-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  flex: 1 1 380px;
+}
+
+.scp-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.scp-field-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.scp-input,
+.scp-select {
+  height: 38px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+  color: var(--text-primary);
+  font-size: 13.5px;
+  font-family: inherit;
+  width: 100%;
+  transition: border-color 0.14s ease;
+}
+
+.scp-input:focus,
+.scp-select:focus {
+  outline: none;
+  border-color: var(--primary);
+}
+
+/* Linear rows (history / notifications) */
+.scp-list-rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.scp-list-row {
+  padding: 16px 22px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 18px;
+}
+
+.scp-list-row:first-child {
+  border-top: 0;
+}
+
+.scp-score-num {
+  font-size: 20px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.scp-score-num.is-pass {
+  color: var(--success, #22c55e);
+}
+
+.scp-score-num.is-low {
+  color: var(--error, #ef4444);
+}
+
+/* Responsive collapse on tablet & mobile */
+@media (max-width: 960px) {
+  .scp-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+  }
+
+  .scp-rail {
+    position: static;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+    padding-right: 0;
+    padding-bottom: 10px;
+  }
+
+  .scp-rail-heading {
+    padding: 0 2px 8px;
+  }
+
+  .scp-nav {
+    flex-direction: row;
+    overflow-x: auto;
+    gap: 6px;
+    padding-bottom: 2px;
+  }
+
+  .scp-nav-item {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .scp-filter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .scp-filter-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .scp-section,
+  .scp-list-row {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+}

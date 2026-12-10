@@ -2,6 +2,7 @@ import dayjs from 'dayjs';
 import utc from 'dayjs/plugin/utc.js';
 import timezone from 'dayjs/plugin/timezone.js';
 import { AppError } from '../../../middleware/errorHandler.js';
+import { Enrollment } from '../../enrollments/models/enrollment.model.js';
 import {
   getTeacherOccupancyMap,
   releaseExpiredEnrollmentHolds,
@@ -140,6 +141,7 @@ export function validateBookingTiming(
   durationMinutes: number,
   policies: BookingPolicies,
   now = new Date(),
+  maxOverrideDate?: Date,
 ): void {
   if (!policies.sessionDurationOptions.includes(durationMinutes)) {
     throw new AppError(
@@ -156,7 +158,9 @@ export function validateBookingTiming(
       `Sessions must be booked at least ${policies.minBookingNoticeHours} hours in advance`,
     );
   }
-  const maxStart = new Date(now.getTime() + policies.maxBookingAdvanceDays * 86_400_000);
+  const policyMaxStart = new Date(now.getTime() + policies.maxBookingAdvanceDays * 86_400_000);
+  const maxStart =
+    maxOverrideDate && maxOverrideDate > policyMaxStart ? maxOverrideDate : policyMaxStart;
   if (startAt > maxStart) {
     throw new AppError(
       400,
@@ -175,6 +179,12 @@ export interface ComputedSlot {
   studentLocalLabel: string;
 }
 
+export type BookedSlotReason = 'teacher_booked' | 'booked_by_you' | 'student_conflict';
+
+export interface BookedSlotMarker extends ComputedSlot {
+  reason: BookedSlotReason;
+}
+
 export async function calculateAvailableSlots(params: {
   teacherId: string;
   studentId?: string;
@@ -182,6 +192,7 @@ export async function calculateAvailableSlots(params: {
   days: number;
   durationMinutes: number;
   studentTimezone?: string;
+  excludeSessionId?: string;
 }) {
   await releaseExpiredEnrollmentHolds();
 
@@ -225,12 +236,27 @@ export async function calculateAvailableSlots(params: {
       occupancyStatus: occupancy.occupancyStatus,
       teacherOccupied: true,
       slots: [] as ComputedSlot[],
+      bookedSlots: [] as BookedSlotMarker[],
     };
   }
 
   const now = new Date();
   const minNoticeAt = new Date(now.getTime() + policies.minBookingNoticeHours * 3_600_000);
-  const maxAdvanceAt = new Date(now.getTime() + policies.maxBookingAdvanceDays * 86_400_000);
+  let maxAdvanceAt = new Date(now.getTime() + policies.maxBookingAdvanceDays * 86_400_000);
+  if (params.studentId) {
+    const activeEnr = await Enrollment.findOne({
+      studentId: params.studentId,
+      teacherId: params.teacherId,
+      status: 'active',
+      expiresAt: { $gt: maxAdvanceAt },
+    })
+      .select('expiresAt')
+      .lean();
+    if (activeEnr?.expiresAt) {
+      const cap = new Date(now.getTime() + 120 * 86_400_000);
+      maxAdvanceAt = activeEnr.expiresAt < cap ? activeEnr.expiresAt : cap;
+    }
+  }
 
   const requestedFrom = params.fromIso ? new Date(params.fromIso) : now;
   const rangeStart = requestedFrom > minNoticeAt ? requestedFrom : minNoticeAt;
@@ -245,6 +271,7 @@ export async function calculateAvailableSlots(params: {
       occupancyStatus: occupancy?.occupancyStatus ?? 'available',
       teacherOccupied: false,
       slots: [] as ComputedSlot[],
+      bookedSlots: [] as BookedSlotMarker[],
     };
   }
 
@@ -252,15 +279,20 @@ export async function calculateAvailableSlots(params: {
     ? [{ teacherId: params.teacherId }, { studentId: params.studentId }]
     : [{ teacherId: params.teacherId }];
 
+  const busyFilter: Record<string, unknown> = {
+    isActive: true,
+    $or: conflictParticipants,
+    startAt: { $lt: new Date(rangeEnd.getTime() + policies.bufferMinutes * 60_000) },
+    endAt: { $gt: new Date(rangeStart.getTime() - policies.bufferMinutes * 60_000) },
+  };
+  if (params.excludeSessionId && /^[a-f0-9]{24}$/i.test(params.excludeSessionId)) {
+    busyFilter._id = { $ne: params.excludeSessionId };
+  }
+
   const [windows, busySessions] = await Promise.all([
     Promise.resolve(getTeacherAvailabilityWindowsInUtc(teacherProfile, rangeStart, rangeEnd)),
-    Session.find({
-      isActive: true,
-      $or: conflictParticipants,
-      startAt: { $lt: new Date(rangeEnd.getTime() + policies.bufferMinutes * 60_000) },
-      endAt: { $gt: new Date(rangeStart.getTime() - policies.bufferMinutes * 60_000) },
-    })
-      .select('startAt endAt')
+    Session.find(busyFilter)
+      .select('startAt endAt teacherId studentId')
       .lean(),
   ]);
 
@@ -270,16 +302,18 @@ export async function calculateAvailableSlots(params: {
 
   const seenStarts = new Set<number>();
   const slots: ComputedSlot[] = [];
+  const bookedSlots: BookedSlotMarker[] = [];
 
   for (const win of windows) {
     // Align first candidate to exact slot step boundary on UTC clock (00 / 30 min)
     const alignedMs = Math.ceil(win.start.getTime() / stepMs) * stepMs;
     for (let t = alignedMs; t + durationMs <= win.end.getTime(); t += stepMs) {
       if (t < rangeStart.getTime() || t > maxAdvanceAt.getTime() || seenStarts.has(t)) continue;
+      seenStarts.add(t);
 
       const slotStart = new Date(t);
       const slotEnd = new Date(t + durationMs);
-      const hasConflict = busySessions.some((busy) =>
+      const overlapping = busySessions.filter((busy) =>
         intervalsOverlapWithBuffer(
           slotStart,
           slotEnd,
@@ -288,17 +322,36 @@ export async function calculateAvailableSlots(params: {
           policies.bufferMinutes,
         ),
       );
-      if (hasConflict) continue;
 
-      seenStarts.add(t);
-      slots.push({
+      const baseSlot: ComputedSlot = {
         startAt: slotStart.toISOString(),
         endAt: slotEnd.toISOString(),
         teacherTimezone: teacherTz,
         teacherLocalLabel: dayjs(slotStart).tz(teacherTz).format('YYYY-MM-DD HH:mm'),
         studentTimezone: studentTz,
         studentLocalLabel: dayjs(slotStart).tz(studentTz).format('YYYY-MM-DD HH:mm'),
-      });
+      };
+
+      if (overlapping.length > 0) {
+        const viewerId = params.studentId;
+        const bookedByViewerWithTeacher =
+          viewerId &&
+          overlapping.some(
+            (b) => String(b.studentId) === viewerId && String(b.teacherId) === params.teacherId,
+          );
+        const bookedByOtherWithTeacher = overlapping.some(
+          (b) => String(b.teacherId) === params.teacherId && String(b.studentId) !== viewerId,
+        );
+        const reason: BookedSlotReason = bookedByViewerWithTeacher
+          ? 'booked_by_you'
+          : bookedByOtherWithTeacher
+            ? 'teacher_booked'
+            : 'student_conflict';
+        bookedSlots.push({ ...baseSlot, reason });
+        continue;
+      }
+
+      slots.push(baseSlot);
     }
   }
 
@@ -309,5 +362,6 @@ export async function calculateAvailableSlots(params: {
     occupancyStatus: occupancy?.occupancyStatus ?? 'available',
     teacherOccupied: false,
     slots,
+    bookedSlots,
   };
 }

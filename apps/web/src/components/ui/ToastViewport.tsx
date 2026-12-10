@@ -35,7 +35,7 @@ export function ToastViewport() {
                 />
               ) : (
                 <Info
-                  className="h-[18px] w-[18px] text-blue-600 dark:text-blue-400"
+                  className="h-[18px] w-[18px] text-[var(--accent-text)]"
                   aria-hidden="true"
                 />
               )}

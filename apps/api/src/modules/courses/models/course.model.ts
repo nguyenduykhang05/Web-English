@@ -1,5 +1,14 @@
 import mongoose, { Schema, type Document } from 'mongoose';
-import type { CefrLevel, GoalType } from '@webenglish/shared';
+import type { CefrLevel, GoalType, SkillKey } from '@webenglish/shared';
+
+export interface ICourseSyllabusUnit {
+  unitNumber: number;
+  title: string;
+  skillFocus?: SkillKey;
+  summary?: string;
+  materialUrl?: string;
+  homeworkHint?: string;
+}
 
 export interface ICourse extends Document {
   slug: string;
@@ -8,6 +17,7 @@ export interface ICourse extends Document {
   goalType: GoalType;
   targetCefrRange: CefrLevel[];
   syllabusOutline: string[];
+  syllabusUnits: ICourseSyllabusUnit[];
   isPublished: boolean;
 }
 
@@ -28,6 +38,22 @@ const courseSchema = new Schema<ICourse>(
       default: ['B1', 'B2'],
     },
     syllabusOutline: { type: [String], default: [] },
+    syllabusUnits: {
+      type: [
+        {
+          unitNumber: { type: Number, required: true },
+          title: { type: String, required: true },
+          skillFocus: {
+            type: String,
+            enum: ['listening', 'speaking', 'reading', 'writing', 'vocabulary', 'grammar', 'pronunciation'],
+          },
+          summary: { type: String },
+          materialUrl: { type: String },
+          homeworkHint: { type: String },
+        },
+      ],
+      default: [],
+    },
     isPublished: { type: Boolean, default: true, index: true },
   },
   { timestamps: true },

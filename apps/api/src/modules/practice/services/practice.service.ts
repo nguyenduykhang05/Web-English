@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type {
+  BulkCreateVocabCardsInput,
   CefrLevel,
   CreateCustomVocabCardInput,
   ImportYoutubeMediaInput,
@@ -342,15 +343,20 @@ async function ensureStudentPersonalDeck(studentId: string) {
   );
 }
 
-export async function createCustomCard(studentId: string, input: CreateCustomVocabCardInput) {
-  let targetDeck = input.deckId ? await VocabDeck.findById(input.deckId) : null;
-  if (targetDeck) {
-    if (targetDeck.isSystem || String(targetDeck.ownerStudentId) !== studentId) {
-      throw new AppError(403, 'FORBIDDEN', 'You can only add cards to your personal deck');
-    }
-  } else {
-    targetDeck = await ensureStudentPersonalDeck(studentId);
+async function resolvePersonalDeckForStudent(studentId: string, deckId?: string) {
+  if (!deckId) return ensureStudentPersonalDeck(studentId);
+  const targetDeck = await VocabDeck.findById(deckId);
+  if (!targetDeck) {
+    throw new AppError(404, 'NOT_FOUND', 'Vocabulary deck not found');
   }
+  if (targetDeck.isSystem || String(targetDeck.ownerStudentId) !== studentId) {
+    throw new AppError(403, 'FORBIDDEN', 'You can only add cards to your personal deck');
+  }
+  return targetDeck;
+}
+
+export async function createCustomCard(studentId: string, input: CreateCustomVocabCardInput) {
+  const targetDeck = await resolvePersonalDeckForStudent(studentId, input.deckId);
 
   const card = await VocabCard.findOneAndUpdate(
     { deckId: targetDeck._id, term: input.term.trim() },
@@ -384,6 +390,52 @@ export async function createCustomCard(studentId: string, input: CreateCustomVoc
     term: card.term,
     ipa: card.ipa,
     meaningVi: card.meaningVi,
+  };
+}
+
+export async function bulkCreateCustomCards(studentId: string, input: BulkCreateVocabCardsInput) {
+  const targetDeck = await resolvePersonalDeckForStudent(studentId, input.deckId);
+
+  const seen = new Set<string>();
+  const uniqueCards: BulkCreateVocabCardsInput['cards'] = [];
+  for (const item of input.cards) {
+    const key = item.term.trim().toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    uniqueCards.push(item);
+  }
+
+  const now = new Date();
+  for (const item of uniqueCards) {
+    const card = await VocabCard.findOneAndUpdate(
+      { deckId: targetDeck._id, term: item.term.trim() },
+      {
+        $set: {
+          ipa: item.ipa ?? '',
+          partOfSpeech: item.partOfSpeech ?? 'phrase',
+          meaningVi: item.meaningVi.trim(),
+          exampleEn: item.exampleEn,
+          contextNote: item.contextNote,
+          cefrLevel: item.cefrLevel ?? 'B1',
+        },
+      },
+      { new: true, upsert: true },
+    );
+
+    await UserVocabProgress.findOneAndUpdate(
+      { studentId, cardId: card._id },
+      { $setOnInsert: { deckId: targetDeck._id, dueAt: now } },
+      { upsert: true },
+    );
+  }
+
+  targetDeck.cardsCount = await VocabCard.countDocuments({ deckId: targetDeck._id });
+  await targetDeck.save();
+
+  return {
+    deckId: String(targetDeck._id),
+    savedCount: uniqueCards.length,
+    totalCards: targetDeck.cardsCount,
   };
 }
 
@@ -762,11 +814,17 @@ export async function getPracticeStats(studentId: string) {
       .lean(),
   ]);
 
-  const totalCardsLearned = await UserVocabProgress.countDocuments({
-    studentId,
-    totalReviews: { $gte: 1 },
-  });
-  const totalAttempts = await PracticeAttempt.countDocuments({ studentId });
+  const [totalCardsLearned, totalAttempts, dueVocabCount] = await Promise.all([
+    UserVocabProgress.countDocuments({
+      studentId,
+      totalReviews: { $gte: 1 },
+    }),
+    PracticeAttempt.countDocuments({ studentId }),
+    UserVocabProgress.countDocuments({
+      studentId,
+      dueAt: { $lte: now },
+    }),
+  ]);
 
   const dailyBuckets = new Map<string, { count: number; minutes: number }>();
   for (let i = 29; i >= 0; i -= 1) {
@@ -824,6 +882,7 @@ export async function getPracticeStats(studentId: string) {
     dailyGoalMinutes: 30,
     totalCardsLearned,
     totalAttempts,
+    dueVocabCount,
     heatmap30Days,
   };
 }

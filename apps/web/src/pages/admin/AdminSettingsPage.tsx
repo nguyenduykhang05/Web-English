@@ -1,8 +1,8 @@
 import { SectionBanner } from '@/components/ui/SectionBanner';
 import { useSearchParams } from 'react-router-dom';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Save } from 'lucide-react';
-import { apiJson, getAccessToken, type ApiAuditLogDto } from '@/lib/apiClient';
+import { Copy, Save } from 'lucide-react';
+import { apiJson, getAccessToken, type ApiAiStatusDto, type ApiAuditLogDto } from '@/lib/apiClient';
 import { usePlatformStore } from '@/stores/usePlatformStore';
 import { useUIStore } from '@/stores/useUIStore';
 import { Badge } from '@/components/ui/Badge';
@@ -54,13 +54,16 @@ export default function AdminSettingsPage() {
     minHomeworkForAdjustment: 3,
   });
   const [liveAuditLogs, setLiveAuditLogs] = useState<ApiAuditLogDto[] | null>(null);
+  const [aiStatus, setAiStatus] = useState<ApiAiStatusDto | null>(null);
 
   const loadSettingsAndAudit = useCallback(async () => {
     if (!getAccessToken()) return;
-    const [setRes, auditRes] = await Promise.all([
+    const [setRes, auditRes, aiRes] = await Promise.all([
       apiJson<Record<string, Record<string, unknown>>>('/api/v1/settings'),
       apiJson<{ items: ApiAuditLogDto[] }>('/api/v1/settings/audit-logs?limit=25'),
+      apiJson<ApiAiStatusDto>('/api/v1/ai/status'),
     ]);
+    if (aiRes.ok) setAiStatus(aiRes.data);
 
     if (setRes.ok) {
       const s = setRes.data;
@@ -195,10 +198,75 @@ export default function AdminSettingsPage() {
           ),
         )}
       </nav>
-      {settingsTab === 'bank' && <BankAccountSettings />}
+      {settingsTab === 'bank' && (
+        <div className="space-y-4">
+          <BankAccountSettings />
+          <Panel className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-bold text-ink">
+                  Tự động đối soát chuyển khoản ngân hàng (Bank Webhook)
+                </h2>
+                <p className="text-xs text-ink-secondary mt-0.5">
+                  Kết nối SePay, PayOS hoặc Casso để tự động xác nhận hóa đơn, kích hoạt gói học và cộng số buổi khi nội dung chuyển khoản có mã <code className="font-mono">WE-INV-...</code>.
+                </p>
+              </div>
+              <Badge tone="confirmed">Idempotent · Timing-safe</Badge>
+            </div>
+            <div className="grid sm:grid-cols-2 gap-3 text-xs">
+              <div className="p-3 rounded-lg border border-hairline bg-subtle space-y-1">
+                <span className="text-ink-secondary block">Endpoint Webhook (POST)</span>
+                <div className="flex items-center justify-between gap-2">
+                  <code className="font-mono text-ink break-all">
+                    {typeof window !== 'undefined'
+                      ? `${window.location.origin}/api/v1/payments/bank-webhook`
+                      : '/api/v1/payments/bank-webhook'}
+                  </code>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={async () => {
+                      const url = `${window.location.origin}/api/v1/payments/bank-webhook`;
+                      await navigator.clipboard?.writeText(url).catch(() => {});
+                      pushToast({ tone: 'success', title: 'Đã sao chép URL Bank Webhook' });
+                    }}
+                  >
+                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                  </Button>
+                </div>
+              </div>
+              <div className="p-3 rounded-lg border border-hairline bg-subtle space-y-1">
+                <span className="text-ink-secondary block">Xác thực Header</span>
+                <code className="font-mono text-ink block">
+                  x-webhook-secret: &lt;BANK_WEBHOOK_SECRET&gt;
+                </code>
+                <span className="text-[11px] text-ink-muted block">
+                  Hoặc <code className="font-mono">Authorization: Apikey &lt;SECRET&gt;</code> · Cấu hình biến môi trường <code className="font-mono">BANK_WEBHOOK_SECRET</code> trên API.
+                </span>
+              </div>
+            </div>
+          </Panel>
+        </div>
+      )}
 
       <div className="settings-workspace">
         <Panel hidden={settingsTab !== 'rules'}>
+          {aiStatus && (
+            <div className="mb-5 pb-4 border-b border-hairline flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div>
+                <strong className="text-sm text-ink block">Trạng thái kết nối AI</strong>
+                <span className="text-ink-secondary">
+                  Nhà cung cấp: <code className="font-mono text-ink">{aiStatus.provider}</code> · Mô hình:{' '}
+                  <code className="font-mono text-ink">{aiStatus.model}</code> · Chế độ dự phòng cục bộ:{' '}
+                  {aiStatus.fallbackAvailable ? 'Sẵn sàng' : 'Tắt'}
+                </span>
+              </div>
+              <Badge tone={aiStatus.configured ? 'completed' : 'confirmed'}>
+                {aiStatus.configured ? 'LLM API đang kết nối' : 'Chạy mô hình học thuật cục bộ'}
+              </Badge>
+            </div>
+          )}
           <h2 className="text-base font-bold text-ink mb-4">Quy định đặt lịch & đánh giá</h2>
           <form onSubmit={(e) => void handleSave(e)} className="space-y-4">
             <details className="workspace-disclosure">

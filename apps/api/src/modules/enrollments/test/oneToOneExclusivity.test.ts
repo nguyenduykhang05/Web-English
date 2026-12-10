@@ -133,13 +133,13 @@ describe('Strict 1-on-1 Teacher Exclusivity, Pairing Lifecycle & Classroom Acces
       endTime: '22:00',
     }));
     await TeacherProfile.create([
-      { userId: teacher1.id, specialties: ['ielts'], timezone: 'Asia/Ho_Chi_Minh', weeklyAvailability: allDays },
-      { userId: teacher2.id, specialties: ['ielts'], timezone: 'Asia/Ho_Chi_Minh', weeklyAvailability: allDays },
+      { userId: teacher1.id, maxStudents: 1, specialties: ['ielts'], timezone: 'Asia/Ho_Chi_Minh', weeklyAvailability: allDays },
+      { userId: teacher2.id, maxStudents: 1, specialties: ['ielts'], timezone: 'Asia/Ho_Chi_Minh', weeklyAvailability: allDays },
     ]);
 
     const { pkg } = await seedCatalog(1);
 
-    // Concurrent enrollment race by Student A and Student B on Teacher 1 (maxStudents=1 default)
+    // Concurrent enrollment race by Student A and Student B on Teacher 1 (explicit maxStudents=1 cap)
     const [rA, rB] = await Promise.all([
       request(app)
         .post('/api/v1/enrollments')
@@ -312,6 +312,253 @@ describe('Strict 1-on-1 Teacher Exclusivity, Pairing Lifecycle & Classroom Acces
       .set('Authorization', `Bearer ${freshStudent.token}`)
       .send({ packageId: String(pkg._id), teacherId: teacher1.id });
     expect(charlieEnrollT1.status).toBe(201);
+  });
+
+  it('supports slot-based 1-on-1 by default: multiple students can share one teacher across open time slots while locking only booked slots (e.g. 14:30) and returning privacy-safe bookedSlots', async () => {
+    const admin = await seedActor({ email: 'adm.slot@test.local', fullName: 'Admin Slot', role: 'admin' });
+    const teacher = await seedActor({ email: 't.slot@test.local', fullName: 'Coach Minh', role: 'teacher' });
+    const studentA = await seedActor({ email: 'sa.slot@test.local', fullName: 'Student A', role: 'student' });
+    const studentB = await seedActor({ email: 'sb.slot@test.local', fullName: 'Student B', role: 'student' });
+    const studentC = await seedActor({ email: 'sc.slot@test.local', fullName: 'Student C', role: 'student' });
+
+    const allDays = [0, 1, 2, 3, 4, 5, 6].map((dayOfWeek) => ({
+      dayOfWeek,
+      startTime: '14:00',
+      endTime: '18:00',
+    }));
+    await TeacherProfile.create({
+      userId: teacher.id,
+      specialties: ['kids', 'communication'],
+      timezone: 'Asia/Ho_Chi_Minh',
+      weeklyAvailability: allDays,
+    });
+
+    const { pkg } = await seedCatalog(4);
+
+    // Both Student A and Student B can enroll with the same teacher (default maxStudents=20)
+    const [enrA, enrB] = await Promise.all([
+      request(app)
+        .post('/api/v1/enrollments')
+        .set('Authorization', `Bearer ${studentA.token}`)
+        .send({ packageId: String(pkg._id), teacherId: teacher.id }),
+      request(app)
+        .post('/api/v1/enrollments')
+        .set('Authorization', `Bearer ${studentB.token}`)
+        .send({ packageId: String(pkg._id), teacherId: teacher.id }),
+    ]);
+    expect(enrA.status).toBe(201);
+    expect(enrB.status).toBe(201);
+
+    await Promise.all([
+      request(app)
+        .post(`/api/v1/payments/${enrA.body.data.payment.id}/confirm`)
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ transactionRef: 'SLOT-A' }),
+      request(app)
+        .post(`/api/v1/payments/${enrB.body.data.payment.id}/confirm`)
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ transactionRef: 'SLOT-B' }),
+    ]);
+
+    const targetDay = dayjs().tz('Asia/Ho_Chi_Minh').add(3, 'day').format('YYYY-MM-DD');
+    const slot1430Iso = dayjs.tz(`${targetDay} 14:30`, 'YYYY-MM-DD HH:mm', 'Asia/Ho_Chi_Minh').toISOString();
+    const slot1530Iso = dayjs.tz(`${targetDay} 15:30`, 'YYYY-MM-DD HH:mm', 'Asia/Ho_Chi_Minh').toISOString();
+    const slot1630Iso = dayjs.tz(`${targetDay} 16:30`, 'YYYY-MM-DD HH:mm', 'Asia/Ho_Chi_Minh').toISOString();
+    const fromDayIso = dayjs.tz(`${targetDay} 00:00`, 'YYYY-MM-DD HH:mm', 'Asia/Ho_Chi_Minh').toISOString();
+
+    // Student A books 14:30 - 15:15
+    const bookA = await request(app)
+      .post('/api/v1/sessions')
+      .set('Authorization', `Bearer ${studentA.token}`)
+      .send({
+        teacherId: teacher.id,
+        enrollmentId: enrA.body.data.enrollment.id,
+        startAt: slot1430Iso,
+        durationMinutes: 45,
+      });
+    expect(bookA.status).toBe(201);
+
+    // Student B checks available slots: 14:30 must be in bookedSlots (teacher_booked), NOT in open slots; 15:30 must be open
+    const slotsForB = await request(app)
+      .get('/api/v1/sessions/available-slots')
+      .set('Authorization', `Bearer ${studentB.token}`)
+      .query({ teacherId: teacher.id, from: fromDayIso, days: 2, durationMinutes: 45 });
+    expect(slotsForB.status).toBe(200);
+    expect(slotsForB.body.data.teacherOccupied).toBe(false);
+    const openStartsB = (slotsForB.body.data.slots as Array<{ startAt: string }>).map((s) => s.startAt);
+    const bookedMarkersB = slotsForB.body.data.bookedSlots as Array<{
+      startAt: string;
+      reason: string;
+      studentId?: string;
+    }>;
+    expect(openStartsB).not.toContain(slot1430Iso);
+    expect(openStartsB).toContain(slot1530Iso);
+    const marker1430ForB = bookedMarkersB.find((b) => b.startAt === slot1430Iso);
+    expect(marker1430ForB?.reason).toBe('teacher_booked');
+    expect(marker1430ForB?.studentId).toBeUndefined();
+
+    // Student B CANNOT book 14:30 -> 409 SLOT_CONFLICT
+    const conflictB = await request(app)
+      .post('/api/v1/sessions')
+      .set('Authorization', `Bearer ${studentB.token}`)
+      .send({
+        teacherId: teacher.id,
+        enrollmentId: enrB.body.data.enrollment.id,
+        startAt: slot1430Iso,
+        durationMinutes: 45,
+      });
+    expect(conflictB.status).toBe(409);
+    expect(conflictB.body.error?.code).toBe('SLOT_CONFLICT');
+
+    // Student B CAN book 15:30 with the same teacher
+    const okB = await request(app)
+      .post('/api/v1/sessions')
+      .set('Authorization', `Bearer ${studentB.token}`)
+      .send({
+        teacherId: teacher.id,
+        enrollmentId: enrB.body.data.enrollment.id,
+        startAt: slot1530Iso,
+        durationMinutes: 45,
+      });
+    expect(okB.status).toBe(201);
+
+    // Student A sees 14:30 as booked_by_you and 15:30 as teacher_booked
+    const slotsForA = await request(app)
+      .get('/api/v1/sessions/available-slots')
+      .set('Authorization', `Bearer ${studentA.token}`)
+      .query({ teacherId: teacher.id, from: fromDayIso, days: 2, durationMinutes: 45 });
+    expect(slotsForA.status).toBe(200);
+    const bookedMarkersA = slotsForA.body.data.bookedSlots as Array<{ startAt: string; reason: string }>;
+    expect(bookedMarkersA.find((b) => b.startAt === slot1430Iso)?.reason).toBe('booked_by_you');
+    expect(bookedMarkersA.find((b) => b.startAt === slot1530Iso)?.reason).toBe('teacher_booked');
+
+    // Student C (new learner) CAN book a 25-min free trial at 16:30 with the same teacher
+    const trialC = await request(app)
+      .post('/api/v1/sessions')
+      .set('Authorization', `Bearer ${studentC.token}`)
+      .send({
+        teacherId: teacher.id,
+        startAt: slot1630Iso,
+        durationMinutes: 25,
+        isTrial: true,
+      });
+    expect(trialC.status).toBe(201);
+  });
+
+  it('auto-schedules all sessions of a course upon payment confirmation without conflicting with existing students, allows rescheduling before class, and blocks rescheduling into occupied slots', async () => {
+    const admin = await seedActor({ email: 'adm.auto@test.local', fullName: 'Admin Auto', role: 'admin' });
+    const teacher = await seedActor({ email: 't.auto@test.local', fullName: 'Coach Auto', role: 'teacher' });
+    const studentA = await seedActor({ email: 'sa.auto@test.local', fullName: 'Student Existing', role: 'student' });
+    const studentB = await seedActor({ email: 'sb.auto@test.local', fullName: 'Student Auto', role: 'student' });
+
+    // Teacher teaches Mon/Wed/Fri/Sat 14:00-17:30
+    await TeacherProfile.create({
+      userId: teacher.id,
+      specialties: ['kids'],
+      timezone: 'Asia/Ho_Chi_Minh',
+      weeklyAvailability: [
+        { dayOfWeek: 1, startTime: '14:00', endTime: '17:30' },
+        { dayOfWeek: 3, startTime: '14:00', endTime: '17:30' },
+        { dayOfWeek: 5, startTime: '14:00', endTime: '17:30' },
+        { dayOfWeek: 6, startTime: '14:00', endTime: '17:30' },
+      ],
+    });
+
+    const { pkg } = await seedCatalog(4);
+
+    // Student A books a regular enrollment and takes a specific afternoon slot first
+    const enrA = await request(app)
+      .post('/api/v1/enrollments')
+      .set('Authorization', `Bearer ${studentA.token}`)
+      .send({ packageId: String(pkg._id), teacherId: teacher.id });
+    expect(enrA.status).toBe(201);
+    await request(app)
+      .post(`/api/v1/payments/${enrA.body.data.payment.id}/confirm`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ transactionRef: 'AUTO-A' });
+
+    const slotsA = await request(app)
+      .get('/api/v1/sessions/available-slots')
+      .set('Authorization', `Bearer ${studentA.token}`)
+      .query({ teacherId: teacher.id, days: 14, durationMinutes: 45 });
+    expect(slotsA.status).toBe(200);
+    const takenSlotByA = (slotsA.body.data.slots[0] as { startAt: string }).startAt;
+
+    const bookA = await request(app)
+      .post('/api/v1/sessions')
+      .set('Authorization', `Bearer ${studentA.token}`)
+      .send({
+        teacherId: teacher.id,
+        enrollmentId: enrA.body.data.enrollment.id,
+        startAt: takenSlotByA,
+        durationMinutes: 45,
+      });
+    expect(bookA.status).toBe(201);
+
+    // Student B registers a 4-session course with autoSchedule: true
+    const enrB = await request(app)
+      .post('/api/v1/enrollments')
+      .set('Authorization', `Bearer ${studentB.token}`)
+      .send({
+        packageId: String(pkg._id),
+        teacherId: teacher.id,
+        autoSchedule: true,
+        sessionsPerWeek: 2,
+        preferredPeriod: 'afternoon',
+      });
+    expect(enrB.status).toBe(201);
+
+    const confirmB = await request(app)
+      .post(`/api/v1/payments/${enrB.body.data.payment.id}/confirm`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ transactionRef: 'AUTO-B' });
+    expect(confirmB.status).toBe(200);
+    // All 4 sessions were auto-scheduled and debited cleanly -> 0 unscheduled remaining
+    expect(confirmB.body.data.remainingSessions).toBe(0);
+
+    const sessionsB = await Session.find({ studentId: studentB.id, isActive: true })
+      .sort({ startAt: 1 })
+      .lean();
+    expect(sessionsB).toHaveLength(4);
+    // None of Student B's sessions collide with Student A's booked slot
+    const takenStartMs = new Date(takenSlotByA).getTime();
+    for (const ses of sessionsB) {
+      expect(Math.abs(ses.startAt.getTime() - takenStartMs)).toBeGreaterThanOrEqual(45 * 60_000);
+    }
+    // Every auto-scheduled session is on a distinct calendar day (kid-friendly spacing)
+    const distinctDays = new Set(
+      sessionsB.map((s) => dayjs(s.startAt).tz('Asia/Ho_Chi_Minh').format('YYYY-MM-DD')),
+    );
+    expect(distinctDays.size).toBe(4);
+
+    // Rescheduling Student B's first session into Student A's occupied slot MUST fail with 409 SLOT_CONFLICT
+    const badResched = await request(app)
+      .post(`/api/v1/sessions/${String(sessionsB[0]._id)}/reschedule`)
+      .set('Authorization', `Bearer ${studentB.token}`)
+      .send({ newStartAt: takenSlotByA });
+    expect(badResched.status).toBe(409);
+    expect(badResched.body.error?.code).toBe('SLOT_CONFLICT');
+
+    // Rescheduling Student B's first session into a genuinely open slot succeeds (200)
+    const openForB = await request(app)
+      .get('/api/v1/sessions/available-slots')
+      .set('Authorization', `Bearer ${studentB.token}`)
+      .query({ teacherId: teacher.id, days: 21, durationMinutes: 45 });
+    const openTargetIso = (openForB.body.data.slots[0] as { startAt: string }).startAt;
+    const goodResched = await request(app)
+      .post(`/api/v1/sessions/${String(sessionsB[0]._id)}/reschedule`)
+      .set('Authorization', `Bearer ${studentB.token}`)
+      .send({ newStartAt: openTargetIso });
+    expect(goodResched.status).toBe(200);
+
+    // Also test on-demand POST /api/v1/enrollments/:id/auto-schedule for Student A's remaining 3 credits
+    const autoA = await request(app)
+      .post(`/api/v1/enrollments/${enrA.body.data.enrollment.id}/auto-schedule`)
+      .set('Authorization', `Bearer ${studentA.token}`)
+      .send({ sessionsPerWeek: 2, preferredPeriod: 'afternoon' });
+    expect(autoA.status).toBe(201);
+    expect(autoA.body.data.scheduledCount).toBe(3);
+    expect(autoA.body.data.remainingSessions).toBe(0);
   });
 
   it('blocks outsider student/teacher/admin from classroom API and blocks cross-room Socket.IO events', async () => {

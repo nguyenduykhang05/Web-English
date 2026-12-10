@@ -16,6 +16,15 @@ export interface IPayment extends Document {
     transferNote?: string;
     vietQrImageUrl?: string;
     checkoutUrl?: string;
+    proofFileUrl?: string;
+    proofFileName?: string;
+    payerName?: string;
+    payerPhone?: string;
+    receiptEmail?: string;
+    needOfficialReceipt?: boolean;
+    receiptEntityName?: string;
+    taxOrIdNumber?: string;
+    proofSubmittedAt?: string;
   };
   confirmedBy?: mongoose.Types.ObjectId;
   confirmedAt?: Date;
@@ -47,6 +56,15 @@ const paymentSchema = new Schema<IPayment>(
       transferNote: { type: String },
       vietQrImageUrl: { type: String },
       checkoutUrl: { type: String },
+      proofFileUrl: { type: String },
+      proofFileName: { type: String },
+      payerName: { type: String },
+      payerPhone: { type: String },
+      receiptEmail: { type: String },
+      needOfficialReceipt: { type: Boolean },
+      receiptEntityName: { type: String },
+      taxOrIdNumber: { type: String },
+      proofSubmittedAt: { type: String },
     },
     confirmedBy: { type: Schema.Types.ObjectId, ref: 'User' },
     confirmedAt: { type: Date },

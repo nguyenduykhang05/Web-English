@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
+import { z } from 'zod';
 import {
   CancelSessionSchema,
   CreateBookingSchema,
@@ -25,9 +26,47 @@ import {
   generateSessionIcs,
   getSessionById,
   listSessionsForActor,
+  reassignSessionTeacher,
   rescheduleSession,
+  updateSessionMaterials,
+  updateSessionRecording,
 } from '../services/session.service.js';
 import { calculateAvailableSlots } from '../services/slot.service.js';
+
+const ReassignSessionTeacherSchema = z.object({
+  teacherId: z.string().trim().min(1),
+  reason: z.string().trim().max(300).optional(),
+});
+
+const UpdateRecordingSchema = z.object({
+  recordingUrl: z
+    .string()
+    .trim()
+    .refine(
+      (val) => val === '' || /^https?:\/\//i.test(val),
+      'Link bản ghi phải bắt đầu bằng http:// hoặc https://',
+    )
+    .optional(),
+  recordingNote: z.string().trim().max(500).optional(),
+});
+
+const UpdateMaterialsSchema = z.object({
+  materials: z
+    .array(
+      z.object({
+        title: z.string().trim().min(1).max(160),
+        url: z
+          .string()
+          .trim()
+          .refine(
+            (val) => /^https?:\/\//i.test(val),
+            'Link tài liệu phải bắt đầu bằng http:// hoặc https://',
+          ),
+        kind: z.enum(['slide', 'pdf', 'audio', 'link']).optional(),
+      }),
+    )
+    .max(20),
+});
 
 export async function getAvailableSlotsController(
   req: Request,
@@ -43,6 +82,7 @@ export async function getAvailableSlotsController(
       days: query.days,
       durationMinutes: query.durationMinutes,
       studentTimezone: req.user?.timezone,
+      excludeSessionId: query.excludeSessionId,
     });
     res.json({ data });
   } catch (err) {
@@ -237,6 +277,63 @@ export async function getJaasTokenController(
       role: req.user.role,
       fullName: req.user.fullName,
       email: req.user.email,
+    });
+    res.json({ data });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function reassignSessionTeacherController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    if (!req.user) throw new AppError(401, 'UNAUTHORIZED', 'Unauthorized');
+    const body = ReassignSessionTeacherSchema.parse(req.body);
+    const data = await reassignSessionTeacher(req.params.id, body, {
+      id: req.user.id,
+      role: req.user.role,
+      ip: req.ip,
+    });
+    res.json({ data });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateSessionRecordingController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    if (!req.user) throw new AppError(401, 'UNAUTHORIZED', 'Unauthorized');
+    const body = UpdateRecordingSchema.parse(req.body ?? {});
+    const data = await updateSessionRecording(req.params.id, body, {
+      id: req.user.id,
+      role: req.user.role,
+      ip: req.ip,
+    });
+    res.json({ data });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateSessionMaterialsController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    if (!req.user) throw new AppError(401, 'UNAUTHORIZED', 'Unauthorized');
+    const body = UpdateMaterialsSchema.parse(req.body);
+    const data = await updateSessionMaterials(req.params.id, body.materials, {
+      id: req.user.id,
+      role: req.user.role,
+      ip: req.ip,
     });
     res.json({ data });
   } catch (err) {

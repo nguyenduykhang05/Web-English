@@ -25,6 +25,11 @@ export interface IEnrollment extends Document {
   cancelledAt?: Date;
   bookingLockSeq: number;
   mentorshipStatus?: 'pending' | 'active' | 'rejected';
+  autoSchedule?: boolean;
+  autoScheduleSessionsPerWeek?: number;
+  autoSchedulePreferredPeriod?: 'any' | 'morning' | 'afternoon' | 'evening';
+  createdAt?: Date;
+  updatedAt?: Date;
 }
 
 const enrollmentSchema = new Schema<IEnrollment>(
@@ -53,6 +58,13 @@ const enrollmentSchema = new Schema<IEnrollment>(
     cancelledAt: { type: Date },
     bookingLockSeq: { type: Number, default: 0 },
     mentorshipStatus: { type: String, enum: ['pending', 'active', 'rejected'] },
+    autoSchedule: { type: Boolean, default: false },
+    autoScheduleSessionsPerWeek: { type: Number, min: 1, max: 7 },
+    autoSchedulePreferredPeriod: {
+      type: String,
+      enum: ['any', 'morning', 'afternoon', 'evening'],
+      default: 'any',
+    },
   },
   { timestamps: true },
 );

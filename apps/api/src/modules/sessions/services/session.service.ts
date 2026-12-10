@@ -84,6 +84,9 @@ function formatSessionSummary(doc: ISession | (Record<string, unknown> & { _id: 
     quickNotes: s.quickNotes,
     learningGoals: s.learningGoals ?? [],
     requestId: s.requestId ? String(s.requestId) : undefined,
+    recordingUrl: s.recordingUrl,
+    recordingNote: s.recordingNote,
+    materials: s.materials ?? [],
   };
 }
 
@@ -581,7 +584,16 @@ export async function rescheduleSession(
 
   const newStartAt = new Date(input.newStartAt);
   const newEndAt = new Date(newStartAt.getTime() + existingPre.durationMinutes * 60_000);
-  validateBookingTiming(newStartAt, existingPre.durationMinutes, policies, now);
+  const enrollmentForWindow = existingPre.enrollmentId
+    ? await Enrollment.findById(existingPre.enrollmentId).select('expiresAt').lean()
+    : null;
+  validateBookingTiming(
+    newStartAt,
+    existingPre.durationMinutes,
+    policies,
+    now,
+    enrollmentForWindow?.expiresAt,
+  );
 
   const teacherProfile = await TeacherProfile.findOne({ userId: existingPre.teacherId }).lean();
   if (!teacherProfile) {
@@ -932,4 +944,216 @@ export async function generateSessionIcs(
     filename: `session-${String(doc._id)}.ics`,
     content: `${lines.join('\r\n')}\r\n`,
   };
+}
+
+/**
+ * Admin assigns a substitute teacher for a single upcoming scheduled session, checking slot conflicts.
+ */
+export async function reassignSessionTeacher(
+  sessionId: string,
+  input: { teacherId: string; reason?: string },
+  actor: { id: string; role: UserRole; ip?: string },
+) {
+  if (actor.role !== 'admin') {
+    throw new AppError(403, 'FORBIDDEN', 'Chỉ quản trị viên mới được đổi giáo viên dạy thay');
+  }
+
+  const targetTeacher = await User.findOne({
+    _id: input.teacherId,
+    role: 'teacher',
+    status: 'active',
+  })
+    .select('_id fullName')
+    .lean();
+  if (!targetTeacher) {
+    throw new AppError(404, 'TEACHER_NOT_FOUND', 'Không tìm thấy giảng viên đang hoạt động');
+  }
+
+  const policies = await getBookingPolicies();
+
+  const updated = await withTransaction(async (dbSession) => {
+    const doc = await Session.findById(sessionId).session(dbSession);
+    if (!doc) throw new AppError(404, 'NOT_FOUND', 'Session not found');
+    if (doc.status !== 'scheduled' || !doc.isActive) {
+      throw new AppError(409, 'INVALID_STATE', 'Chỉ có thể đổi giáo viên cho buổi học sắp diễn ra');
+    }
+    const previousTeacherId = String(doc.teacherId);
+    if (previousTeacherId === input.teacherId) {
+      return { doc, previousTeacherId, changed: false };
+    }
+
+    await TeacherProfile.findOneAndUpdate(
+      { userId: input.teacherId },
+      { $inc: { bookingLockSeq: 1 } },
+      dbSession ? { session: dbSession } : undefined,
+    );
+
+    const bufferMs = policies.bufferMinutes * 60_000;
+    const overlapping = await Session.find({
+      _id: { $ne: doc._id },
+      teacherId: input.teacherId,
+      isActive: true,
+      startAt: { $lt: new Date(doc.endAt.getTime() + bufferMs) },
+      endAt: { $gt: new Date(doc.startAt.getTime() - bufferMs) },
+    })
+      .select('startAt endAt')
+      .session(dbSession)
+      .lean();
+
+    const hasConflict = overlapping.some((other) =>
+      intervalsOverlapWithBuffer(doc.startAt, doc.endAt, other.startAt, other.endAt, policies.bufferMinutes),
+    );
+    if (hasConflict) {
+      throw new AppError(
+        409,
+        'TEACHER_SLOT_CONFLICT',
+        `Giảng viên ${targetTeacher.fullName} đã có lịch trùng khung giờ này`,
+      );
+    }
+
+    doc.teacherId = new mongoose.Types.ObjectId(input.teacherId);
+    await doc.save({ session: dbSession ?? undefined });
+
+    await AuditLog.create(
+      [
+        {
+          actorId: actor.id,
+          action: 'session.teacher_reassigned',
+          entity: 'Session',
+          entityId: String(doc._id),
+          before: { teacherId: previousTeacherId },
+          after: {
+            teacherId: input.teacherId,
+            teacherName: targetTeacher.fullName,
+            reason: input.reason ?? 'Đổi giáo viên dạy thay',
+          },
+          ip: actor.ip,
+        },
+      ],
+      dbSession ? { session: dbSession } : undefined,
+    );
+
+    return { doc, previousTeacherId, changed: true };
+  });
+
+  if (updated.changed) {
+    const localTime = dayjs(updated.doc.startAt).tz('Asia/Ho_Chi_Minh').format('HH:mm DD/MM/YYYY');
+    const reasonSuffix = input.reason ? ` Lý do: ${input.reason}.` : '';
+    await Promise.allSettled([
+      notifyUser({
+        userId: String(updated.doc.studentId),
+        type: 'system',
+        title: `Cập nhật giáo viên buổi học ${localTime}`,
+        body: `Buổi học "${updated.doc.title}" lúc ${localTime} sẽ do giảng viên ${targetTeacher.fullName} phụ trách.${reasonSuffix}`,
+        referenceType: 'Session',
+        referenceId: String(updated.doc._id),
+        sendEmail: true,
+      }),
+      notifyUser({
+        userId: updated.previousTeacherId,
+        type: 'system',
+        title: `Đã chuyển buổi dạy ${localTime} cho GV dạy thay`,
+        body: `Buổi học "${updated.doc.title}" lúc ${localTime} đã được chuyển sang giảng viên ${targetTeacher.fullName}.${reasonSuffix}`,
+        referenceType: 'Session',
+        referenceId: String(updated.doc._id),
+        sendEmail: true,
+      }),
+      notifyUser({
+        userId: input.teacherId,
+        type: 'system',
+        title: `Phân công dạy thay buổi 1-1 lúc ${localTime}`,
+        body: `Bạn vừa được phân công dạy buổi "${updated.doc.title}" lúc ${localTime}.${reasonSuffix}`,
+        referenceType: 'Session',
+        referenceId: String(updated.doc._id),
+        sendEmail: true,
+      }),
+    ]);
+
+    emitToAll('booking:availability-changed', { teacherId: updated.previousTeacherId });
+    emitToAll('booking:availability-changed', { teacherId: input.teacherId });
+  }
+
+  return {
+    ...formatSessionSummary(updated.doc),
+    teacherName: targetTeacher.fullName,
+    previousTeacherId: updated.previousTeacherId,
+  };
+}
+
+export async function updateSessionRecording(
+  sessionId: string,
+  input: { recordingUrl?: string; recordingNote?: string },
+  actor: { id: string; role: UserRole; ip?: string },
+) {
+  if (actor.role === 'student') {
+    throw new AppError(403, 'FORBIDDEN', 'Only teachers or admins can update session recordings');
+  }
+  const doc = await Session.findById(sessionId);
+  if (!doc) throw new AppError(404, 'NOT_FOUND', 'Session not found');
+  assertSessionAccess(doc, actor);
+
+  const cleanUrl = input.recordingUrl?.trim() || undefined;
+  doc.recordingUrl = cleanUrl;
+  if (input.recordingNote !== undefined) {
+    doc.recordingNote = input.recordingNote.trim() || undefined;
+  }
+  await doc.save();
+
+  await AuditLog.create({
+    actorId: actor.id,
+    action: 'session.recording_updated',
+    entity: 'Session',
+    entityId: String(doc._id),
+    after: { hasRecording: Boolean(cleanUrl) },
+    ip: actor.ip,
+  });
+
+  if (cleanUrl) {
+    await notifyUser({
+      userId: String(doc.studentId),
+      type: 'system',
+      title: `Đã có bản ghi xem lại buổi học "${doc.title}"`,
+      body: 'Bạn có thể mở mục Lịch sử học tập hoặc Tiến độ để xem lại bản ghi buổi học 1-1.',
+      dedupeKey: `recording:${String(doc._id)}`,
+      referenceType: 'Session',
+      referenceId: String(doc._id),
+      sendEmail: false,
+    });
+  }
+
+  return formatSessionSummary(doc);
+}
+
+export async function updateSessionMaterials(
+  sessionId: string,
+  materials: { title: string; url: string; kind?: 'slide' | 'pdf' | 'audio' | 'link' }[],
+  actor: { id: string; role: UserRole; ip?: string },
+) {
+  if (actor.role === 'student') {
+    throw new AppError(403, 'FORBIDDEN', 'Only teachers or admins can update session materials');
+  }
+  const doc = await Session.findById(sessionId);
+  if (!doc) throw new AppError(404, 'NOT_FOUND', 'Session not found');
+  assertSessionAccess(doc, actor);
+
+  const now = new Date();
+  doc.materials = materials.slice(0, 20).map((m) => ({
+    id: randomUUID().slice(0, 12),
+    title: m.title.trim(),
+    url: m.url.trim(),
+    kind: m.kind ?? 'link',
+    addedAt: now,
+  }));
+  await doc.save();
+
+  await AuditLog.create({
+    actorId: actor.id,
+    action: 'session.materials_updated',
+    entity: 'Session',
+    entityId: String(doc._id),
+    after: { count: doc.materials.length },
+    ip: actor.ip,
+  });
+
+  return formatSessionSummary(doc);
 }

@@ -242,10 +242,10 @@ export default function AdminTeachersPage() {
         </Panel>
 
         <Panel className="p-4">
-          <div className="text-xs font-semibold text-purple-600 dark:text-purple-400">
+          <div className="text-xs font-medium text-ink-secondary">
             {lang === 'vi' ? 'Thù lao trung bình/buổi' : 'Average Pay / Session'}
           </div>
-          <div className="text-xl font-extrabold text-purple-600 dark:text-purple-400 mt-1.5">
+          <div className="text-xl font-semibold text-ink mt-1.5">
             {formatVND(
               teachers.length > 0
                 ? Math.round(

@@ -7,3 +7,4 @@ export * from './schemas/phase4.js';
 export * from './schemas/phase5.js';
 export * from './schemas/practice.js';
 export * from './schemas/continuity.js';
+export * from './schemas/grammar.js';

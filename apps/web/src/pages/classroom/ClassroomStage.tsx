@@ -32,7 +32,6 @@ import type { Socket } from 'socket.io-client';
 import { apiJson } from '@/lib/apiClient';
 import { getInitials } from '@/lib/utils';
 import { useUIStore } from '@/stores/useUIStore';
-import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import type { WhiteboardStroke } from './ClassroomWhiteboard';
 
@@ -107,6 +106,7 @@ interface ClassroomStageProps {
   onEndSession: () => void;
   deckOpen?: boolean;
   onToggleDeck?: () => void;
+  onPresentationChange?: (presenting: boolean) => void;
   onRequestLeave?: () => void;
   onRequestEndSession?: () => void;
   onOpenEvaluation?: () => void;
@@ -178,6 +178,7 @@ export function ClassroomStage({
   onEndSession,
   deckOpen = true,
   onToggleDeck,
+  onPresentationChange,
   onRequestLeave,
   onRequestEndSession,
   onOpenEvaluation,
@@ -200,10 +201,20 @@ export function ClassroomStage({
   const [floatingCorner, setFloatingCorner] = useState<'bottom-right' | 'bottom-left' | 'top-right' | 'top-left'>('bottom-right');
   const [floatingSize, setFloatingSize] = useState<'sm' | 'md' | 'lg'>('md');
   const [isFloatingCollapsed, setIsFloatingCollapsed] = useState(false);
+  const [presentCamsCollapsed, setPresentCamsCollapsed] = useState(false);
+  const [isStageFullscreen, setIsStageFullscreen] = useState(false);
   const [floatingOffset, setFloatingOffset] = useState<{ x: number; y: number } | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const stageRef = useRef<HTMLDivElement | null>(null);
-  const dragTrackerRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
+  const presentStageRef = useRef<HTMLDivElement | null>(null);
+  const dragTrackerRef = useRef<{
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+    w: number;
+    h: number;
+  } | null>(null);
 
   const cycleFloatingCorner = () => {
     setFloatingOffset(null);
@@ -239,6 +250,8 @@ export function ClassroomStage({
       startY: e.clientY,
       origX: tileRect.left - stageRect.left,
       origY: tileRect.top - stageRect.top,
+      w: tileRect.width,
+      h: tileRect.height,
     };
     setIsDragging(true);
   };
@@ -249,8 +262,10 @@ export function ClassroomStage({
     const deltaX = e.clientX - dragTrackerRef.current.startX;
     const deltaY = e.clientY - dragTrackerRef.current.startY;
 
-    const newX = Math.max(8, Math.min(stageRect.width - 240, dragTrackerRef.current.origX + deltaX));
-    const newY = Math.max(8, Math.min(stageRect.height - 150, dragTrackerRef.current.origY + deltaY));
+    const maxX = Math.max(8, stageRect.width - dragTrackerRef.current.w - 8);
+    const maxY = Math.max(8, stageRect.height - dragTrackerRef.current.h - 8);
+    const newX = Math.max(8, Math.min(maxX, dragTrackerRef.current.origX + deltaX));
+    const newY = Math.max(8, Math.min(maxY, dragTrackerRef.current.origY + deltaY));
 
     setFloatingOffset({ x: newX, y: newY });
   };
@@ -306,11 +321,74 @@ export function ClassroomStage({
   const remoteScreenVideoRef = useRef<HTMLVideoElement | null>(null);
   const screenVideoRef = useRef<HTMLVideoElement | null>(null);
 
+  const bindLocalVideoRef = useCallback((el: HTMLVideoElement | null) => {
+    localVideoRef.current = el;
+    if (el && localStreamRef.current && el.srcObject !== localStreamRef.current) {
+      el.srcObject = localStreamRef.current;
+      void el.play().catch(() => undefined);
+    }
+  }, []);
+
+  const bindRemoteVideoRef = useCallback((el: HTMLVideoElement | null) => {
+    remoteVideoRef.current = el;
+    if (el && remoteStreamRef.current && el.srcObject !== remoteStreamRef.current) {
+      el.srcObject = remoteStreamRef.current;
+      void el.play().catch(() => {
+        setRemoteAudioBlocked(true);
+      });
+    }
+  }, []);
+
+  const bindScreenVideoRef = useCallback((el: HTMLVideoElement | null) => {
+    screenVideoRef.current = el;
+    if (el && screenStreamRef.current && el.srcObject !== screenStreamRef.current) {
+      el.srcObject = screenStreamRef.current;
+      void el.play().catch(() => undefined);
+    }
+  }, []);
+
+  const bindRemoteScreenVideoRef = useCallback((el: HTMLVideoElement | null) => {
+    remoteScreenVideoRef.current = el;
+    if (el && remoteScreenStreamRef.current && el.srcObject !== remoteScreenStreamRef.current) {
+      el.srcObject = remoteScreenStreamRef.current;
+      void el.play().catch(() => undefined);
+    }
+  }, []);
+
   const partnerParticipant = participants.find(
     (p) => (viewerUserId ? p.userId !== viewerUserId : p.role !== viewerRole),
   );
   const partnerOnline =
     socketConnected && (Boolean(partnerParticipant) || participants.length >= 2);
+  const isPresenting = sharingScreen || (partnerOnline && remoteHasScreen);
+
+  useEffect(() => {
+    setFloatingOffset(null);
+    onPresentationChange?.(isPresenting);
+  }, [isPresenting, onPresentationChange]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const handleFsChange = () => {
+      setIsStageFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', handleFsChange);
+    return () => document.removeEventListener('fullscreenchange', handleFsChange);
+  }, []);
+
+  const handleToggleStageFullscreen = async () => {
+    const el = presentStageRef.current ?? stageRef.current;
+    if (!el || typeof document === 'undefined') return;
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else {
+        await el.requestFullscreen();
+      }
+    } catch {
+      // Fullscreen API may be restricted by browser policy
+    }
+  };
   const isPolitePeer =
     viewerUserId && partnerParticipant?.userId
       ? viewerUserId.localeCompare(partnerParticipant.userId) > 0
@@ -376,14 +454,16 @@ export function ClassroomStage({
   useEffect(() => {
     if (screenVideoRef.current && screenStreamRef.current) {
       screenVideoRef.current.srcObject = screenStreamRef.current;
+      void screenVideoRef.current.play().catch(() => undefined);
     }
-  }, [sharingScreen]);
+  }, [sharingScreen, layoutMode, remoteHasScreen, partnerOnline]);
 
   useEffect(() => {
     if (remoteScreenVideoRef.current && remoteScreenStreamRef.current) {
       remoteScreenVideoRef.current.srcObject = remoteScreenStreamRef.current;
+      void remoteScreenVideoRef.current.play().catch(() => undefined);
     }
-  }, [remoteHasScreen]);
+  }, [remoteHasScreen, layoutMode, partnerOnline]);
 
   useEffect(() => {
     if (
@@ -470,12 +550,12 @@ export function ClassroomStage({
   }, [localMediaEnabled, micOn, attachAudioLevelMonitor]);
 
   useEffect(() => {
-    if (!remoteHasVideo) {
+    if (!partnerOnline || !remoteHasVideo) {
       setRemoteSpeaking(false);
       return;
     }
     return attachAudioLevelMonitor(remoteStreamRef.current, setRemoteSpeaking);
-  }, [remoteHasVideo, attachAudioLevelMonitor]);
+  }, [partnerOnline, remoteHasVideo, attachAudioLevelMonitor]);
 
   const stopSyntheticTimer = () => {
     if (synthTimerRef.current !== null) {
@@ -852,6 +932,7 @@ export function ClassroomStage({
 
     const handleWebRtcSignal = async (evt: {
       fromUserId: string;
+      fromRole?: string;
       signal: {
         type: 'offer' | 'answer' | 'ice' | 'renegotiate';
         sdp?: RTCSessionDescriptionInit;
@@ -859,6 +940,12 @@ export function ClassroomStage({
       };
     }) => {
       if (typeof RTCPeerConnection === 'undefined') return;
+      if (
+        (evt.fromUserId && viewerUserId && evt.fromUserId === viewerUserId) ||
+        (evt.fromRole && evt.fromRole === viewerRole)
+      ) {
+        return;
+      }
       const pc = ensurePeerConnection();
       if (!pc) return;
 
@@ -922,7 +1009,13 @@ export function ClassroomStage({
       }
     };
 
-    const handlePartnerJoined = () => {
+    const handlePartnerJoined = (evt?: { userId?: string; role?: string }) => {
+      if (
+        (evt?.userId && viewerUserId && evt.userId === viewerUserId) ||
+        (evt?.role && evt.role === viewerRole)
+      ) {
+        return;
+      }
       if (!isPolitePeer) {
         void syncOffer();
       } else {
@@ -931,7 +1024,20 @@ export function ClassroomStage({
       }
     };
 
-    const handlePartnerLeftOrBye = () => {
+    const handlePartnerLeftOrBye = (evt?: {
+      userId?: string;
+      fromUserId?: string;
+      role?: string;
+      fromRole?: string;
+    }) => {
+      const senderId = evt?.userId ?? evt?.fromUserId;
+      const senderRole = evt?.role ?? evt?.fromRole;
+      if (
+        (senderId && viewerUserId && senderId === viewerUserId) ||
+        (senderRole && senderRole === viewerRole)
+      ) {
+        return;
+      }
       resetPeerConnection();
     };
 
@@ -949,6 +1055,8 @@ export function ClassroomStage({
   }, [
     socket,
     sessionId,
+    viewerUserId,
+    viewerRole,
     isPolitePeer,
     ensurePeerConnection,
     attachLocalTracksToPeer,
@@ -956,6 +1064,12 @@ export function ClassroomStage({
     syncOffer,
     resetPeerConnection,
   ]);
+
+  useEffect(() => {
+    if (!partnerOnline && (remoteHasVideo || remoteHasScreen || rtcStatus !== 'idle')) {
+      resetPeerConnection();
+    }
+  }, [partnerOnline, remoteHasVideo, remoteHasScreen, rtcStatus, resetPeerConnection]);
 
   // Cleanup all local media tracks & peer connection when leaving classroom (turns off camera LED)
   useEffect(() => {
@@ -1223,9 +1337,9 @@ export function ClassroomStage({
       if (screenVideoRef.current) {
         screenVideoRef.current.srcObject = stream;
       }
-      const pc = ensurePeerConnection();
+      const pc = partnerOnline ? ensurePeerConnection() : peerRef.current;
       const [videoTrack] = stream.getVideoTracks();
-      if (pc && videoTrack) {
+      if (pc && pc.signalingState !== 'closed' && videoTrack) {
         screenSenderRef.current = pc.addTrack(videoTrack, stream);
       }
       if (videoTrack) {
@@ -1306,37 +1420,45 @@ export function ClassroomStage({
   const canManageSession = isLiveSession && (viewerRole === 'teacher' || viewerRole === 'admin');
 
   return (
-    <div data-connection-state={rtcStatus} data-partner-mic={effectivePartnerMic} data-partner-hand={effectivePartnerHand} className="classroom-media-stage flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden relative">
-      <p className="classroom-partner-status">{partnerName} · Micro {effectivePartnerMic ? 'bật' : 'tắt'} · Camera {effectivePartnerCam ? 'bật' : 'tắt'}{effectivePartnerHand ? ' · Đang giơ tay' : ''}</p>
+    <div
+      data-connection-state={rtcStatus}
+      data-partner-mic={effectivePartnerMic}
+      data-partner-hand={effectivePartnerHand}
+      className="cr-stage-col flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden relative"
+    >
       {/* Floating Live Reactions Overlay */}
       {reactions.length > 0 && (
-        <div className="pointer-events-none absolute top-3 right-4 z-20 flex flex-col items-end gap-1.5">
+        <div className="pointer-events-none absolute top-4 right-5 z-20 flex flex-col items-end gap-1.5">
           {reactions.map((r) => (
             <div
               key={r.id}
-              className="px-3 py-1.5 rounded-full bg-black/80 border border-white/20 text-xs font-semibold flex items-center gap-1.5 shadow-md animate-bounce"
+              className="cr-video-badge shadow-sm animate-bounce"
             >
-              <Hand className="h-5 w-5" aria-hidden="true" />
+              {r.emoji ? (
+                <span aria-hidden="true">{r.emoji}</span>
+              ) : (
+                <Hand className="h-3.5 w-3.5 text-[var(--warning)]" aria-hidden="true" />
+              )}
               <span>{r.fullName}</span>
             </div>
           ))}
         </div>
       )}
 
-      {/* Main Edge-to-Edge Zoom Video Canvas */}
+      {/* Main Stage Canvas */}
       <div
         ref={stageRef}
         onPointerMove={handleDragPointerMove}
         onPointerUp={handleDragPointerUp}
-        className="flex-1 min-h-0 p-2 sm:p-2.5 flex flex-col gap-2 relative overflow-hidden select-none"
+        className="cr-stage-canvas select-none"
       >
         {providerMode === 'jitsi' ? (
           <>
             {meetingSubMode === 'jaas' ? (
-              <div className="flex-1 min-h-[360px] rounded-xl overflow-hidden border border-white/15 bg-black relative flex flex-col items-center justify-center">
+              <div className="cr-pip-stage">
                 {jaasLoading ? (
-                  <div className="flex flex-col items-center gap-2 text-white/80">
-                    <div className="h-6 w-6 border-2 border-emerald-400 border-t-transparent rounded-full animate-spin" />
+                  <div className="flex flex-col items-center gap-2 text-[var(--text-secondary)]">
+                    <div className="h-6 w-6 border-2 border-[var(--accent-text)] border-t-transparent rounded-full animate-spin" />
                     <p className="text-xs">Đang cấp mã chứng thực JaaS JWT bảo mật cho lớp học 1-1...</p>
                   </div>
                 ) : jaasData?.token ? (
@@ -1344,119 +1466,261 @@ export function ClassroomStage({
                     src={`https://${jaasData.domain}/${jaasData.appId}/${jaasData.roomName}?jwt=${jaasData.token}`}
                     allow="camera; microphone; fullscreen; display-capture; autoplay"
                     title="8x8 JaaS Classroom"
-                    className="w-full h-full border-0 rounded-xl"
+                    className="w-full h-full border-0"
                   />
                 ) : (
-                  <div className="text-center p-6 space-y-3">
-                    <p className="text-sm font-bold text-white">Chưa thể tải 8x8 JaaS trực tuyến</p>
-                    <p className="text-xs text-white/70 max-w-sm mx-auto">
-                      Để trải nghiệm gọi video mượt mà không cần tài khoản 8x8 ngoài, hãy dùng WebEnglish-P2P chuẩn Zoom tích hợp sẵn.
+                  <div className="text-center p-6 space-y-3 max-w-sm">
+                    <p className="text-sm font-semibold text-[var(--text-primary)]">
+                      Chưa thể tải 8x8 JaaS trực tuyến
+                    </p>
+                    <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                      Dùng phòng WebEnglish P2P tích hợp sẵn để gọi 1-1 ổn định, không cần tài khoản ngoài.
                     </p>
                     <Button variant="accent" size="sm" onClick={() => setMeetingSubMode('p2p')}>
-                      Chuyển sang Call 1-1 WebEnglish-P2P
+                      Chuyển sang Call 1-1 P2P
                     </Button>
                   </div>
                 )}
               </div>
+            ) : isPresenting ? (
+              /* GOOGLE MEET / ZOOM STYLE FULL-STAGE PRESENTATION VIEW */
+              <div ref={presentStageRef} className="cr-present-stage">
+                {partnerOnline && remoteHasScreen ? (
+                  <video
+                    ref={bindRemoteScreenVideoRef}
+                    autoPlay
+                    playsInline
+                    className="w-full h-full object-contain bg-black"
+                  />
+                ) : (
+                  <video
+                    ref={bindScreenVideoRef}
+                    autoPlay
+                    playsInline
+                    muted
+                    className="w-full h-full object-contain bg-black"
+                  />
+                )}
+
+                {/* Top Floating Presentation Bar */}
+                <div className="cr-present-topbar">
+                  <span className="cr-video-badge cr-video-badge--online">
+                    <MonitorUp className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>
+                      {partnerOnline && remoteHasScreen
+                        ? `${partnerName} đang chia sẻ màn hình`
+                        : partnerOnline
+                          ? `Bạn đang trình chiếu cho ${partnerName}`
+                          : 'Bạn đang trình chiếu · đối phương sẽ thấy khi vào phòng'}
+                    </span>
+                  </span>
+
+                  <div className="cr-present-actions">
+                    <button
+                      type="button"
+                      onClick={() => setPresentCamsCollapsed((v) => !v)}
+                      className="cr-dock-btn"
+                      title={presentCamsCollapsed ? 'Hiện khung camera nhỏ' : 'Ẩn khung camera nhỏ'}
+                    >
+                      {presentCamsCollapsed ? (
+                        <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      ) : (
+                        <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      <span className="hidden sm:inline">
+                        {presentCamsCollapsed ? 'Hiện camera' : 'Ẩn camera'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleStageFullscreen()}
+                      className="cr-dock-btn"
+                      title={isStageFullscreen ? 'Thoát toàn màn hình' : 'Xem toàn màn hình'}
+                    >
+                      {isStageFullscreen ? (
+                        <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      ) : (
+                        <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      <span className="hidden sm:inline">
+                        {isStageFullscreen ? 'Thu nhỏ' : 'Toàn màn hình'}
+                      </span>
+                    </button>
+
+                    {sharingScreen && !(partnerOnline && remoteHasScreen) && (
+                      <button
+                        type="button"
+                        onClick={() => void handleToggleScreenShare()}
+                        className="cr-dock-btn cr-dock-btn--danger"
+                      >
+                        <MonitorOff className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Dừng trình chiếu</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Floating Compact 2-Camera Strip (Google Meet / Zoom PiP Cluster) */}
+                {!presentCamsCollapsed && (
+                  <div
+                    data-floating-tile="true"
+                    style={
+                      floatingOffset
+                        ? { left: `${floatingOffset.x}px`, top: `${floatingOffset.y}px` }
+                        : { right: '14px', bottom: '14px' }
+                    }
+                    className="cr-present-cams"
+                  >
+                    <div className="cr-present-cams-bar">
+                      <div
+                        onPointerDown={handleDragPointerDown}
+                        className="cr-pip-ctrl px-1.5 gap-1 text-[10px] font-medium cursor-move select-none"
+                        title="Kéo thả cụm camera"
+                      >
+                        <GripVertical className="h-3 w-3 text-[var(--accent-text)]" />
+                        <span>Camera 1-1</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setPresentCamsCollapsed(true)}
+                        className="cr-pip-ctrl"
+                        title="Thu gọn camera"
+                      >
+                        <Minus className="h-3 w-3" />
+                      </button>
+                    </div>
+
+                    <div className="cr-present-cams-row">
+                      {/* Mini Partner Tile */}
+                      <div
+                        className={`cr-present-cam-tile ${
+                          remoteSpeaking ? 'cr-present-cam-tile--speaking' : ''
+                        }`}
+                      >
+                        <video
+                          ref={bindRemoteVideoRef}
+                          autoPlay
+                          playsInline
+                          className={`absolute inset-0 w-full h-full object-cover ${
+                            partnerOnline && remoteHasVideo && effectivePartnerCam
+                              ? 'opacity-100'
+                              : 'opacity-0 pointer-events-none'
+                          }`}
+                        />
+                        {(!partnerOnline || !remoteHasVideo || !effectivePartnerCam) && (
+                          <div className="relative z-10 flex flex-col items-center justify-center gap-1">
+                            <div className="h-9 w-9 rounded-full bg-[var(--surface)] border border-[var(--border)] flex items-center justify-center font-mono text-xs font-semibold text-[var(--text-primary)]">
+                              {partnerInitials}
+                            </div>
+                          </div>
+                        )}
+                        <div className="absolute bottom-1 left-1.5 right-1.5 z-10 pointer-events-none">
+                          <span className="cr-video-namebar py-0.5 px-1.5 text-[10px] max-w-full truncate">
+                            <span className={effectivePartnerMic ? 'text-[var(--success)]' : 'text-[var(--error)]'}>
+                              {effectivePartnerMic ? (
+                                <Mic className="h-2.5 w-2.5" />
+                              ) : (
+                                <MicOff className="h-2.5 w-2.5" />
+                              )}
+                            </span>
+                            <span className="truncate">{partnerName}</span>
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Mini Self Tile */}
+                      <div
+                        className={`cr-present-cam-tile ${
+                          selfSpeaking ? 'cr-present-cam-tile--speaking' : ''
+                        }`}
+                      >
+                        <video
+                          ref={bindLocalVideoRef}
+                          autoPlay
+                          muted
+                          playsInline
+                          className={`absolute inset-0 w-full h-full object-cover ${
+                            localMediaEnabled && camOn ? 'opacity-100' : 'opacity-0 pointer-events-none'
+                          }`}
+                        />
+                        {(!localMediaEnabled || !camOn) && (
+                          <div className="relative z-10 flex flex-col items-center justify-center gap-1">
+                            <div className="h-9 w-9 rounded-full bg-[var(--surface)] border border-[var(--border)] flex items-center justify-center font-mono text-xs font-semibold text-[var(--text-primary)]">
+                              {selfInitials}
+                            </div>
+                          </div>
+                        )}
+                        <div className="absolute bottom-1 left-1.5 right-1.5 z-10 pointer-events-none">
+                          <span className="cr-video-namebar py-0.5 px-1.5 text-[10px] max-w-full truncate">
+                            <span className={micOn ? 'text-[var(--accent-text)]' : 'text-[var(--error)]'}>
+                              {micOn ? (
+                                <Mic className="h-2.5 w-2.5" />
+                              ) : (
+                                <MicOff className="h-2.5 w-2.5" />
+                              )}
+                            </span>
+                            <span className="truncate">{viewerName} (Bạn)</span>
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
             ) : layoutMode === 'overlay' ? (
-              /* TRUE ZOOM & GOOGLE MEET OVERLAY MODE (Full-Bleed Stage + Draggable Floating PiP) */
-              <div className="relative flex-1 min-h-0 w-full h-full rounded-2xl overflow-hidden bg-[#0A0C10] border border-white/10 flex items-center justify-center">
-                {/* 1. PRIMARY STAGE BACKGROUND (Full-Bleed 100%) */}
-                <div className="absolute inset-0 w-full h-full overflow-hidden flex items-center justify-center bg-[#0D0F14]">
-                  {/* Screen Share takes highest priority on primary stage */}
-                  {remoteHasScreen ? (
-                    <div className="w-full h-full relative flex items-center justify-center bg-black">
+              /* OVERLAY MODE (Full-bleed Stage + Draggable Floating PiP) */
+              <div className="cr-pip-stage">
+                <div className="absolute inset-0 w-full h-full overflow-hidden flex items-center justify-center bg-[var(--surface)]">
+                  {!swappedSpotlight ? (
+                    <div className="w-full h-full relative overflow-hidden flex items-center justify-center bg-[var(--surface)]">
                       <video
-                        ref={remoteScreenVideoRef}
-                        autoPlay
-                        playsInline
-                        className="w-full h-full object-contain"
-                      />
-                      <div className="absolute top-3 left-3 z-10">
-                        <Badge tone="confirmed" className="font-mono shadow-md backdrop-blur-md">
-                          {partnerName} đang chia sẻ màn hình
-                        </Badge>
-                      </div>
-                    </div>
-                  ) : sharingScreen ? (
-                    <div className="w-full h-full relative flex items-center justify-center bg-black">
-                      <video
-                        ref={screenVideoRef}
-                        autoPlay
-                        playsInline
-                        muted
-                        className="w-full h-full object-contain"
-                      />
-                      <div className="absolute top-3 left-3 z-10">
-                        <Badge tone="completed" className="font-mono shadow-md backdrop-blur-md">
-                          Bạn đang trình chiếu màn hình cho {partnerName}
-                        </Badge>
-                      </div>
-                    </div>
-                  ) : !swappedSpotlight ? (
-                    /* Partner is Full-Bleed Background */
-                    <div className="w-full h-full relative overflow-hidden bg-zinc-950 flex items-center justify-center">
-                      <video
-                        ref={remoteVideoRef}
+                        ref={bindRemoteVideoRef}
                         autoPlay
                         playsInline
                         className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-300 ${
-                          remoteHasVideo && effectivePartnerCam
+                          partnerOnline && remoteHasVideo && effectivePartnerCam
                             ? 'opacity-100'
                             : 'opacity-0 pointer-events-none'
                         }`}
                       />
 
-                      {/* Top Badges for Primary Stage Partner */}
                       <div className="absolute top-3 left-3 z-10 flex flex-wrap items-center gap-1.5 pointer-events-none">
-                        <span className="px-2.5 py-1 rounded-lg bg-black/75 backdrop-blur-md text-[11px] font-bold text-white border border-white/10 shadow-sm">
-                          {partnerRoleLabel}
-                        </span>
+                        <span className="cr-video-badge">{partnerRoleLabel}</span>
                         <span
-                          className={`px-2 py-0.5 rounded-lg text-[11px] font-mono font-bold ${
-                            partnerOnline
-                              ? 'bg-emerald-500/25 text-emerald-300 border border-emerald-500/40'
-                              : 'bg-amber-500/25 text-amber-200 border border-amber-500/35'
+                          className={`cr-video-badge ${
+                            partnerOnline ? 'cr-video-badge--online' : 'cr-video-badge--waiting'
                           }`}
                         >
                           {partnerOnline ? '● Đang trong phòng' : '○ Chờ vào phòng'}
                         </span>
                         {remoteSpeaking && (
-                          <span className="px-2.5 py-0.5 rounded-lg bg-emerald-400 text-black text-[11px] font-extrabold animate-pulse">
-                            Đang nói
-                          </span>
+                          <span className="cr-video-badge cr-video-badge--speaking">Đang nói</span>
                         )}
                         {effectivePartnerHand && (
-                          <span className="px-2 py-0.5 rounded-lg bg-amber-400 text-black text-[11px] font-bold">
-                            Giơ tay
-                          </span>
+                          <span className="cr-video-badge cr-video-badge--hand">Giơ tay</span>
                         )}
                       </div>
 
-                      {/* Partner Camera Off: Ambient Center Tile (Mathematically Centered) */}
-                      {(!remoteHasVideo || !effectivePartnerCam) && (
-                        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center text-center p-6 space-y-3 pointer-events-none">
+                      {(!partnerOnline || !remoteHasVideo || !effectivePartnerCam) && (
+                        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center text-center p-6 gap-3 pointer-events-none">
                           <div
-                            className={`rounded-full flex items-center justify-center font-mono font-bold border-2 transition-all h-28 w-28 sm:h-32 sm:w-32 text-4xl sm:text-5xl shadow-2xl pointer-events-auto ${
-                              remoteSpeaking
-                                ? 'bg-gradient-to-br from-emerald-600/50 to-teal-900 border-emerald-400 text-white ring-8 ring-emerald-500/30 scale-105 shadow-[0_0_40px_rgba(52,211,153,0.4)]'
-                                : partnerOnline
-                                  ? 'bg-gradient-to-br from-zinc-700/60 to-zinc-950 border-white/20 text-white'
-                                  : 'bg-white/5 border-white/10 text-white/50'
+                            className={`cr-video-avatar cr-video-avatar--lg pointer-events-auto ${
+                              remoteSpeaking ? 'cr-video-avatar--speaking' : ''
                             }`}
                           >
                             {partnerInitials}
                           </div>
                           <div className="space-y-1 pointer-events-auto">
-                            <p className="text-base sm:text-lg font-bold text-white flex items-center justify-center gap-2">
+                            <p className="text-base font-semibold text-[var(--text-primary)] flex items-center justify-center gap-2">
                               <span>{partnerName}</span>
                               <span
-                                className={`inline-block h-2.5 w-2.5 rounded-full ${
-                                  partnerOnline ? 'bg-emerald-400' : 'bg-amber-400'
+                                className={`cr-dot ${
+                                  partnerOnline ? 'cr-dot--online' : 'cr-dot--waiting'
                                 }`}
                               />
                             </p>
-                            <p className="text-xs text-white/60 font-medium">
+                            <p className="text-xs text-[var(--text-secondary)]">
                               {partnerOnline
                                 ? `${effectivePartnerCam ? 'Camera HD đang bật' : 'Camera đối phương đang tắt'} · ${
                                     effectivePartnerMic ? 'Micro đang bật' : 'Đã tắt micro'
@@ -1468,7 +1732,7 @@ export function ClassroomStage({
                             <button
                               type="button"
                               onClick={handleUnlockRemoteAudio}
-                              className="mt-2 px-3.5 py-1.5 rounded-full bg-amber-500 hover:bg-amber-400 text-black text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-lg ui-transition pointer-events-auto"
+                              className="cr-cam-cta pointer-events-auto"
                             >
                               <Volume2 className="h-4 w-4" aria-hidden="true" />
                               <span>Bật âm thanh đối phương</span>
@@ -1477,10 +1741,9 @@ export function ClassroomStage({
                         </div>
                       )}
 
-                      {/* Bottom-Left Name Pill */}
-                      <div className="absolute bottom-3.5 left-3.5 z-10 flex items-center gap-2 pointer-events-none">
-                        <span className="px-3 py-1.5 rounded-xl bg-black/80 backdrop-blur-md text-xs font-semibold text-white flex items-center gap-2 shadow-md border border-white/15">
-                          <span className={effectivePartnerMic ? 'text-emerald-400' : 'text-red-400'}>
+                      <div className="absolute bottom-3 left-3 z-10 pointer-events-none">
+                        <span className="cr-video-namebar">
+                          <span className={effectivePartnerMic ? 'text-[var(--success)]' : 'text-[var(--error)]'}>
                             {effectivePartnerMic ? <Mic className="h-3.5 w-3.5" /> : <MicOff className="h-3.5 w-3.5" />}
                           </span>
                           <span>{partnerName}</span>
@@ -1488,10 +1751,9 @@ export function ClassroomStage({
                       </div>
                     </div>
                   ) : (
-                    /* Self is Full-Bleed Background (When user swapped spotlight) */
-                    <div className="w-full h-full relative overflow-hidden bg-zinc-950 flex items-center justify-center">
+                    <div className="w-full h-full relative overflow-hidden flex items-center justify-center bg-[var(--surface)]">
                       <video
-                        ref={localVideoRef}
+                        ref={bindLocalVideoRef}
                         autoPlay
                         muted
                         playsInline
@@ -1500,47 +1762,36 @@ export function ClassroomStage({
                         }`}
                       />
 
-                      {/* Top Badges for Primary Stage Self */}
                       <div className="absolute top-3 left-3 z-10 flex flex-wrap items-center gap-1.5 pointer-events-none">
-                        <span className="px-2.5 py-1 rounded-lg bg-black/75 backdrop-blur-md text-[11px] font-bold text-teal-300 border border-teal-500/30 shadow-sm">
+                        <span className="cr-video-badge cr-video-badge--self">
                           Bạn · {selfRoleLabel}
                         </span>
                         {usingSyntheticCam && (
-                          <span className="px-1.5 py-0.5 rounded bg-black/60 text-[10px] text-emerald-300 font-mono">
-                            Live
-                          </span>
+                          <span className="cr-video-badge cr-video-badge--online font-mono">Live</span>
                         )}
                         {selfSpeaking && (
-                          <span className="px-2.5 py-0.5 rounded-lg bg-emerald-400 text-black text-[11px] font-extrabold animate-pulse">
-                            Đang nói
-                          </span>
+                          <span className="cr-video-badge cr-video-badge--speaking">Đang nói</span>
                         )}
                         {handRaised && (
-                          <span className="px-2 py-0.5 rounded-lg bg-amber-400 text-black text-[11px] font-bold">
-                            Đang giơ tay
-                          </span>
+                          <span className="cr-video-badge cr-video-badge--hand">Đang giơ tay</span>
                         )}
                       </div>
 
-                      {/* Self Camera Off: Ambient Center Tile (Mathematically Centered) */}
                       {(!localMediaEnabled || !camOn) && (
-                        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center text-center p-6 space-y-3 pointer-events-none">
+                        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center text-center p-6 gap-3 pointer-events-none">
                           <div
-                            className={`rounded-full flex items-center justify-center font-mono font-bold border-2 transition-all h-28 w-28 sm:h-32 sm:w-32 text-4xl sm:text-5xl shadow-2xl pointer-events-auto ${
-                              selfSpeaking
-                                ? 'bg-gradient-to-br from-emerald-600/50 to-teal-900 border-emerald-400 text-white ring-8 ring-emerald-500/30 scale-105 shadow-[0_0_40px_rgba(52,211,153,0.4)]'
-                                : micOn
-                                  ? 'bg-gradient-to-br from-zinc-700/60 to-zinc-950 border-white/20 text-white'
-                                  : 'bg-white/5 border-white/10 text-white/50'
+                            className={`cr-video-avatar cr-video-avatar--lg pointer-events-auto ${
+                              selfSpeaking ? 'cr-video-avatar--speaking' : ''
                             }`}
                           >
                             {selfInitials}
                           </div>
                           <div className="space-y-1 pointer-events-auto">
-                            <p className="text-base sm:text-lg font-bold text-white">
-                              {viewerName} <span className="text-emerald-400 font-normal">(Bạn)</span>
+                            <p className="text-base font-semibold text-[var(--text-primary)]">
+                              {viewerName}{' '}
+                              <span className="text-[var(--accent-text)] font-normal">(Bạn)</span>
                             </p>
-                            <p className="text-xs text-white/60 font-medium">
+                            <p className="text-xs text-[var(--text-secondary)]">
                               {camOn ? 'Camera HD sẵn sàng' : 'Camera đang tắt'} ·{' '}
                               {micOn ? 'Micro đang bật' : 'Micro đang tắt'}
                             </p>
@@ -1549,19 +1800,18 @@ export function ClassroomStage({
                             <button
                               type="button"
                               onClick={() => void startLocalPreview()}
-                              className="px-4 py-2 rounded-full bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-bold flex items-center gap-1.5 shadow-lg cursor-pointer ui-transition pointer-events-auto"
+                              className="cr-cam-cta pointer-events-auto"
                             >
-                              <Video className="h-4 w-4" />
+                              <Video className="h-3.5 w-3.5" aria-hidden="true" />
                               <span>Bật Camera HD</span>
                             </button>
                           )}
                         </div>
                       )}
 
-                      {/* Bottom-Left Name Pill */}
-                      <div className="absolute bottom-3.5 left-3.5 z-10 flex items-center gap-2 pointer-events-none">
-                        <span className="px-3 py-1.5 rounded-xl bg-black/80 backdrop-blur-md text-xs font-semibold text-white flex items-center gap-2 shadow-md border border-white/15">
-                          <span className={micOn ? 'text-teal-300' : 'text-red-400'}>
+                      <div className="absolute bottom-3 left-3 z-10 pointer-events-none">
+                        <span className="cr-video-namebar">
+                          <span className={micOn ? 'text-[var(--accent-text)]' : 'text-[var(--error)]'}>
                             {micOn ? <Mic className="h-3.5 w-3.5" /> : <MicOff className="h-3.5 w-3.5" />}
                           </span>
                           <span>{viewerName} (Bạn)</span>
@@ -1571,38 +1821,40 @@ export function ClassroomStage({
                   )}
                 </div>
 
-                {/* 2. FLOATING DRAGGABLE VIDEO TILE (Picture-in-Picture) */}
+                {/* Floating PiP Tile */}
                 {isFloatingCollapsed ? (
-                  /* Collapsed Docked Side Pill */
                   <div
-                    className={`absolute z-30 flex items-center gap-2 px-3 py-1.5 rounded-full bg-black/90 backdrop-blur-md border border-white/25 shadow-2xl text-xs text-white ${
+                    className={`cr-pip-pill ${
                       floatingCorner === 'bottom-right'
-                        ? 'bottom-4 right-4'
+                        ? 'bottom-3 right-3'
                         : floatingCorner === 'bottom-left'
-                        ? 'bottom-4 left-4'
-                        : floatingCorner === 'top-right'
-                        ? 'top-4 right-4'
-                        : 'top-4 left-4'
+                          ? 'bottom-3 left-3'
+                          : floatingCorner === 'top-right'
+                            ? 'top-3 right-3'
+                            : 'top-3 left-3'
                     }`}
                   >
-                    <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                    <span className="font-semibold text-xs truncate max-w-[120px]">
+                    <span className="cr-dot cr-dot--online" />
+                    <span className="font-medium truncate max-w-[120px]">
                       {swappedSpotlight ? partnerName : `${viewerName} (Bạn)`}
                     </span>
-                    <span className={(swappedSpotlight ? effectivePartnerMic : micOn) ? 'text-emerald-400' : 'text-red-400'}>
-                      {(swappedSpotlight ? effectivePartnerMic : micOn) ? <Mic className="h-3.5 w-3.5" /> : <MicOff className="h-3.5 w-3.5" />}
+                    <span className={(swappedSpotlight ? effectivePartnerMic : micOn) ? 'text-[var(--success)]' : 'text-[var(--error)]'}>
+                      {(swappedSpotlight ? effectivePartnerMic : micOn) ? (
+                        <Mic className="h-3.5 w-3.5" />
+                      ) : (
+                        <MicOff className="h-3.5 w-3.5" />
+                      )}
                     </span>
                     <button
                       type="button"
                       onClick={() => setIsFloatingCollapsed(false)}
-                      className="ml-1 p-1 rounded-md bg-white/15 hover:bg-white/30 text-white cursor-pointer ui-transition"
+                      className="cr-pip-ctrl"
                       title="Mở lại khung hình camera nổi"
                     >
-                      <Maximize2 className="h-3.5 w-3.5" />
+                      <Maximize2 className="h-3 w-3" />
                     </button>
                   </div>
                 ) : (
-                  /* Full Floating Draggable Video Card */
                   <div
                     data-floating-tile="true"
                     style={
@@ -1610,84 +1862,79 @@ export function ClassroomStage({
                         ? { left: `${floatingOffset.x}px`, top: `${floatingOffset.y}px` }
                         : undefined
                     }
-                    className={`absolute z-30 transition-shadow duration-150 rounded-2xl overflow-hidden shadow-2xl border-2 bg-[#12151D] group backdrop-blur-md flex flex-col ${
+                    className={`cr-pip-tile group ${
                       !floatingOffset
                         ? floatingCorner === 'bottom-right'
-                          ? 'bottom-4 right-4'
+                          ? 'bottom-3 right-3'
                           : floatingCorner === 'bottom-left'
-                          ? 'bottom-4 left-4'
-                          : floatingCorner === 'top-right'
-                          ? 'top-4 right-4'
-                          : 'top-4 left-4'
+                            ? 'bottom-3 left-3'
+                            : floatingCorner === 'top-right'
+                              ? 'top-3 right-3'
+                              : 'top-3 left-3'
                         : ''
                     } ${
                       floatingSize === 'sm'
                         ? 'w-44 h-28'
                         : floatingSize === 'lg'
-                        ? 'w-72 sm:w-80 h-44 sm:h-48'
-                        : 'w-56 sm:w-64 h-36 sm:h-40'
+                          ? 'w-72 sm:w-80 h-44 sm:h-48'
+                          : 'w-56 sm:w-64 h-36 sm:h-40'
                     } ${
                       (swappedSpotlight ? remoteSpeaking : selfSpeaking)
-                        ? 'border-emerald-400 ring-2 ring-emerald-400/40 shadow-[0_0_20px_rgba(52,211,153,0.35)]'
-                        : 'border-white/20 hover:border-white/40'
+                        ? 'border-[var(--success)] border-2'
+                        : ''
                     }`}
                   >
-                    {/* Header Controls Overlay */}
-                    <div className="absolute top-1.5 inset-x-2 z-20 flex items-center justify-between pointer-events-auto opacity-90 group-hover:opacity-100 ui-transition">
-                      {/* Drag Handle */}
+                    <div className="absolute top-1.5 inset-x-1.5 z-20 flex items-center justify-between pointer-events-auto opacity-90 group-hover:opacity-100 transition-opacity">
                       <div
                         onPointerDown={handleDragPointerDown}
-                        className="px-2 py-0.5 rounded-md bg-black/70 backdrop-blur-md text-white/80 hover:text-white cursor-move flex items-center gap-1 text-[10px] font-semibold border border-white/15 shadow-sm active:bg-black/90 select-none"
-                        title="Kéo thả để di chuyển khung hình tự do"
+                        className="cr-pip-ctrl px-1.5 gap-1 text-[10px] font-medium cursor-move select-none"
+                        title="Kéo thả để di chuyển khung hình"
                       >
-                        <GripVertical className="h-3 w-3 text-emerald-400" />
+                        <GripVertical className="h-3 w-3 text-[var(--accent-text)]" />
                         <span className="hidden sm:inline">Di chuyển</span>
                       </div>
 
-                      {/* Action buttons: Corner cycle, Swap spotlight, Resize, Collapse */}
                       <div className="flex items-center gap-1">
                         <button
                           type="button"
                           onClick={cycleFloatingCorner}
-                          className="p-1 rounded-md bg-black/70 hover:bg-black/90 text-white/85 hover:text-white border border-white/15 cursor-pointer ui-transition shadow-sm"
-                          title="Chuyển góc (Dưới-Phải → Dưới-Trái → Trên-Trái → Trên-Phải)"
+                          className="cr-pip-ctrl"
+                          title="Chuyển góc"
                         >
                           <Move className="h-3 w-3" />
                         </button>
                         <button
                           type="button"
                           onClick={() => setSwappedSpotlight((v) => !v)}
-                          className="p-1 rounded-md bg-black/70 hover:bg-black/90 text-white/85 hover:text-white border border-white/15 cursor-pointer ui-transition shadow-sm"
-                          title="Hoán đổi màn hình chính và màn hình nổi"
+                          className="cr-pip-ctrl"
+                          title="Hoán đổi màn hình chính và nổi"
                         >
                           <ArrowLeftRight className="h-3 w-3" />
                         </button>
                         <button
                           type="button"
                           onClick={cycleFloatingSize}
-                          className="p-1 rounded-md bg-black/70 hover:bg-black/90 text-white/85 hover:text-white border border-white/15 cursor-pointer ui-transition shadow-sm"
-                          title="Đổi kích thước (Nhỏ / Vừa / Lớn)"
+                          className="cr-pip-ctrl"
+                          title="Đổi kích thước"
                         >
                           <Maximize2 className="h-3 w-3" />
                         </button>
                         <button
                           type="button"
                           onClick={() => setIsFloatingCollapsed(true)}
-                          className="p-1 rounded-md bg-black/70 hover:bg-red-500/80 text-white/85 hover:text-white border border-white/15 cursor-pointer ui-transition shadow-sm"
-                          title="Thu gọn sang 1 bên"
+                          className="cr-pip-ctrl"
+                          title="Thu gọn"
                         >
                           <Minus className="h-3 w-3" />
                         </button>
                       </div>
                     </div>
 
-                    {/* Video inside Floating Card */}
-                    <div className="relative w-full h-full flex items-center justify-center bg-[#0F1117] overflow-hidden">
+                    <div className="relative w-full h-full flex items-center justify-center bg-[var(--surface-elevated)] overflow-hidden">
                       {!swappedSpotlight ? (
-                        /* Self in Floating Card */
                         <>
                           <video
-                            ref={localVideoRef}
+                            ref={bindLocalVideoRef}
                             autoPlay
                             muted
                             playsInline
@@ -1696,28 +1943,27 @@ export function ClassroomStage({
                             }`}
                           />
                           {(!localMediaEnabled || !camOn) && (
-                            <div className="flex flex-col items-center justify-center p-2 text-center space-y-1">
-                              <div className="h-12 w-12 rounded-full bg-gradient-to-br from-zinc-700/60 to-zinc-950 border border-white/20 flex items-center justify-center font-mono font-bold text-white text-base">
+                            <div className="flex flex-col items-center justify-center p-2 text-center gap-1.5">
+                              <div className="h-11 w-11 rounded-full bg-[var(--surface)] border border-[var(--border)] flex items-center justify-center font-mono font-semibold text-[var(--text-primary)] text-sm">
                                 {selfInitials}
                               </div>
-                              <p className="text-[11px] font-bold text-white truncate max-w-[130px]">
+                              <p className="text-[11px] font-medium text-[var(--text-primary)] truncate max-w-[130px]">
                                 {viewerName}
                               </p>
                               {!localMediaEnabled && (
                                 <button
                                   type="button"
                                   onClick={() => void startLocalPreview()}
-                                  className="px-2 py-0.5 rounded-full bg-emerald-500 text-black text-[10px] font-bold"
+                                  className="px-2 py-0.5 rounded-[5px] bg-[var(--primary)] text-white text-[10px] font-medium cursor-pointer"
                                 >
                                   Bật Cam
                                 </button>
                               )}
                             </div>
                           )}
-                          {/* Bottom Label */}
-                          <div className="absolute bottom-1.5 left-2 z-10 flex items-center gap-1.5 pointer-events-none">
-                            <span className="px-2 py-0.5 rounded-md bg-black/80 backdrop-blur-md text-[10px] font-semibold text-white flex items-center gap-1 border border-white/10 shadow-xs">
-                              <span className={micOn ? 'text-teal-300' : 'text-red-400'}>
+                          <div className="absolute bottom-1.5 left-2 z-10 pointer-events-none">
+                            <span className="cr-video-namebar py-0.5 px-2 text-[10px]">
+                              <span className={micOn ? 'text-[var(--accent-text)]' : 'text-[var(--error)]'}>
                                 {micOn ? <Mic className="h-2.5 w-2.5" /> : <MicOff className="h-2.5 w-2.5" />}
                               </span>
                               <span>{viewerName} (Bạn)</span>
@@ -1725,33 +1971,35 @@ export function ClassroomStage({
                           </div>
                         </>
                       ) : (
-                        /* Partner in Floating Card */
                         <>
                           <video
-                            ref={remoteVideoRef}
+                            ref={bindRemoteVideoRef}
                             autoPlay
                             playsInline
                             className={`w-full h-full object-cover ${
-                              remoteHasVideo && effectivePartnerCam
+                              partnerOnline && remoteHasVideo && effectivePartnerCam
                                 ? 'opacity-100'
                                 : 'opacity-0 pointer-events-none'
                             }`}
                           />
-                          {(!remoteHasVideo || !effectivePartnerCam) && (
-                            <div className="flex flex-col items-center justify-center p-2 text-center space-y-1">
-                              <div className="h-12 w-12 rounded-full bg-gradient-to-br from-zinc-700/60 to-zinc-950 border border-white/20 flex items-center justify-center font-mono font-bold text-white text-base">
+                          {(!partnerOnline || !remoteHasVideo || !effectivePartnerCam) && (
+                            <div className="flex flex-col items-center justify-center p-2 text-center gap-1.5">
+                              <div className="h-11 w-11 rounded-full bg-[var(--surface)] border border-[var(--border)] flex items-center justify-center font-mono font-semibold text-[var(--text-primary)] text-sm">
                                 {partnerInitials}
                               </div>
-                              <p className="text-[11px] font-bold text-white truncate max-w-[130px]">
+                              <p className="text-[11px] font-medium text-[var(--text-primary)] truncate max-w-[130px]">
                                 {partnerName}
                               </p>
                             </div>
                           )}
-                          {/* Bottom Label */}
-                          <div className="absolute bottom-1.5 left-2 z-10 flex items-center gap-1.5 pointer-events-none">
-                            <span className="px-2 py-0.5 rounded-md bg-black/80 backdrop-blur-md text-[10px] font-semibold text-white flex items-center gap-1 border border-white/10 shadow-xs">
-                              <span className={effectivePartnerMic ? 'text-emerald-400' : 'text-red-400'}>
-                                {effectivePartnerMic ? <Mic className="h-2.5 w-2.5" /> : <MicOff className="h-2.5 w-2.5" />}
+                          <div className="absolute bottom-1.5 left-2 z-10 pointer-events-none">
+                            <span className="cr-video-namebar py-0.5 px-2 text-[10px]">
+                              <span className={effectivePartnerMic ? 'text-[var(--success)]' : 'text-[var(--error)]'}>
+                                {effectivePartnerMic ? (
+                                  <Mic className="h-2.5 w-2.5" />
+                                ) : (
+                                  <MicOff className="h-2.5 w-2.5" />
+                                )}
                               </span>
                               <span>{partnerName}</span>
                             </span>
@@ -1763,59 +2011,87 @@ export function ClassroomStage({
                 )}
               </div>
             ) : (
-              /* CLASSIC SPLIT 50/50 GALLERY MODE */
-              <div className="classroom-participant-grid relative flex-1 min-h-0 w-full grid grid-cols-1 md:grid-cols-2 gap-3">
+              /* DEFAULT SPLIT 50/50 1-1 VIDEO GRID */
+              <div className="cr-video-grid">
                 {/* Tile 1: Partner */}
                 <div
-                  className={`relative rounded-2xl overflow-hidden border bg-[#15171C] flex flex-col items-center justify-center p-3 transition-all w-full h-full min-h-[220px] ${
+                  className={`cr-video-tile ${
                     remoteSpeaking
-                      ? 'border-2 border-emerald-400 ring-4 ring-emerald-400/25 shadow-[0_0_20px_rgba(52,211,153,0.3)]'
-                      : partnerOnline
-                        ? 'border-white/15'
-                        : 'border-dashed border-white/10 opacity-90'
+                      ? 'cr-video-tile--speaking'
+                      : !partnerOnline
+                        ? 'cr-video-tile--waiting'
+                        : ''
                   }`}
                 >
                   <video
-                    ref={remoteVideoRef}
+                    ref={bindRemoteVideoRef}
                     autoPlay
                     playsInline
                     className={`absolute inset-0 w-full h-full object-cover ${
-                      remoteHasVideo && effectivePartnerCam
+                      partnerOnline && remoteHasVideo && effectivePartnerCam
                         ? 'opacity-100'
                         : 'opacity-0 pointer-events-none'
                     }`}
                   />
                   <div className="absolute top-3 left-3 z-10 flex flex-wrap items-center gap-1.5">
-                    <span className="px-2 py-0.5 rounded-md bg-black/70 backdrop-blur-md text-[11px] font-semibold text-white border border-white/10">
-                      {partnerRoleLabel}
-                    </span>
+                    <span className="cr-video-badge">{partnerRoleLabel}</span>
                     <span
-                      className={`px-2 py-0.5 rounded-md text-[11px] font-mono font-semibold ${
-                        partnerOnline
-                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/35'
-                          : 'bg-amber-500/20 text-amber-200 border border-amber-500/30'
+                      className={`cr-video-badge ${
+                        partnerOnline ? 'cr-video-badge--online' : 'cr-video-badge--waiting'
                       }`}
                     >
                       {partnerOnline ? '● Đang trong phòng' : '○ Chờ vào phòng'}
                     </span>
                     {remoteSpeaking && (
-                      <span className="px-2 py-0.5 rounded-md bg-emerald-400 text-black text-[11px] font-bold">
-                        Đang nói
-                      </span>
+                      <span className="cr-video-badge cr-video-badge--speaking">Đang nói</span>
+                    )}
+                    {effectivePartnerHand && (
+                      <span className="cr-video-badge cr-video-badge--hand">Giơ tay</span>
                     )}
                   </div>
-                  {(!remoteHasVideo || !effectivePartnerCam) && (
-                    <div className="relative z-10 flex flex-col items-center justify-center text-center p-4 space-y-2.5">
-                      <div className="h-24 w-24 rounded-full flex items-center justify-center font-mono font-bold border-2 border-white/20 bg-gradient-to-br from-zinc-700/50 to-zinc-900 text-white text-3xl">
+
+                  {(!partnerOnline || !remoteHasVideo || !effectivePartnerCam) && (
+                    <div className="relative z-10 flex flex-col items-center justify-center text-center p-4 gap-2.5">
+                      <div
+                        className={`cr-video-avatar ${
+                          remoteSpeaking ? 'cr-video-avatar--speaking' : ''
+                        }`}
+                      >
                         {partnerInitials}
                       </div>
-                      <p className="text-sm font-bold text-white">{partnerName}</p>
+                      <div className="space-y-0.5">
+                        <p className="text-sm font-semibold text-[var(--text-primary)]">
+                          {partnerName}
+                        </p>
+                        <p className="text-xs text-[var(--text-secondary)]">
+                          {partnerOnline
+                            ? effectivePartnerCam
+                              ? 'Camera đang bật'
+                              : 'Camera đối phương đang tắt'
+                            : `Đang chờ ${partnerRoleLabel.toLowerCase()} vào phòng`}
+                        </p>
+                      </div>
+                      {remoteAudioBlocked && (
+                        <button
+                          type="button"
+                          onClick={handleUnlockRemoteAudio}
+                          className="cr-cam-cta"
+                        >
+                          <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Bật âm thanh</span>
+                        </button>
+                      )}
                     </div>
                   )}
-                  <div className="absolute bottom-3 left-3 z-10 flex items-center gap-2">
-                    <span className="px-2.5 py-1 rounded-md bg-black/75 backdrop-blur-md text-xs font-semibold text-white flex items-center gap-1.5 shadow-sm border border-white/10">
-                      <span className={effectivePartnerMic ? 'text-emerald-400' : 'text-red-400'}>
-                        {effectivePartnerMic ? <Mic className="h-3.5 w-3.5" /> : <MicOff className="h-3.5 w-3.5" />}
+
+                  <div className="absolute bottom-3 left-3 z-10">
+                    <span className="cr-video-namebar">
+                      <span className={effectivePartnerMic ? 'text-[var(--success)]' : 'text-[var(--error)]'}>
+                        {effectivePartnerMic ? (
+                          <Mic className="h-3.5 w-3.5" />
+                        ) : (
+                          <MicOff className="h-3.5 w-3.5" />
+                        )}
                       </span>
                       <span>{partnerName}</span>
                     </span>
@@ -1824,14 +2100,10 @@ export function ClassroomStage({
 
                 {/* Tile 2: Self */}
                 <div
-                  className={`relative rounded-2xl overflow-hidden border bg-[#15171C] flex flex-col items-center justify-center p-3 transition-all w-full h-full min-h-[220px] ${
-                    selfSpeaking
-                      ? 'border-2 border-emerald-400 ring-4 ring-emerald-400/25 shadow-[0_0_20px_rgba(52,211,153,0.3)]'
-                      : 'border-white/15'
-                  }`}
+                  className={`cr-video-tile ${selfSpeaking ? 'cr-video-tile--speaking' : ''}`}
                 >
                   <video
-                    ref={localVideoRef}
+                    ref={bindLocalVideoRef}
                     autoPlay
                     muted
                     playsInline
@@ -1840,35 +2112,51 @@ export function ClassroomStage({
                     }`}
                   />
                   <div className="absolute top-3 left-3 z-10 flex flex-wrap items-center gap-1.5">
-                    <span className="px-2 py-0.5 rounded-md bg-black/70 backdrop-blur-md text-[11px] font-semibold text-teal-300 border border-teal-500/30">
+                    <span className="cr-video-badge cr-video-badge--self">
                       Bạn · {selfRoleLabel}
                     </span>
                     {selfSpeaking && (
-                      <span className="px-2 py-0.5 rounded-md bg-emerald-400 text-black text-[11px] font-bold">
-                        Đang nói
-                      </span>
+                      <span className="cr-video-badge cr-video-badge--speaking">Đang nói</span>
+                    )}
+                    {handRaised && (
+                      <span className="cr-video-badge cr-video-badge--hand">Đang giơ tay</span>
                     )}
                   </div>
+
                   {(!localMediaEnabled || !camOn) && (
-                    <div className="relative z-10 flex flex-col items-center justify-center text-center p-4 space-y-2.5">
-                      <div className="h-24 w-24 rounded-full flex items-center justify-center font-mono font-bold border-2 border-white/20 bg-gradient-to-br from-zinc-700/50 to-zinc-900 text-white text-3xl">
+                    <div className="relative z-10 flex flex-col items-center justify-center text-center p-4 gap-2.5">
+                      <div
+                        className={`cr-video-avatar ${
+                          selfSpeaking ? 'cr-video-avatar--speaking' : ''
+                        }`}
+                      >
                         {selfInitials}
                       </div>
-                      <p className="text-sm font-bold text-white">{viewerName} (Bạn)</p>
+                      <div className="space-y-0.5">
+                        <p className="text-sm font-semibold text-[var(--text-primary)]">
+                          {viewerName} (Bạn)
+                        </p>
+                        <p className="text-xs text-[var(--text-secondary)]">
+                          {camOn ? 'Camera sẵn sàng' : 'Camera đang tắt'} ·{' '}
+                          {micOn ? 'Micro đang bật' : 'Micro đang tắt'}
+                        </p>
+                      </div>
                       {!localMediaEnabled && (
                         <button
                           type="button"
                           onClick={() => void startLocalPreview()}
-                          className="px-4 py-1.5 rounded-full bg-emerald-500 text-black text-xs font-bold"
+                          className="cr-cam-cta"
                         >
-                          Bật Camera HD
+                          <Video className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Bật Camera HD</span>
                         </button>
                       )}
                     </div>
                   )}
-                  <div className="absolute bottom-3 left-3 z-10 flex items-center gap-2">
-                    <span className="px-2.5 py-1 rounded-md bg-black/75 backdrop-blur-md text-xs font-semibold text-white flex items-center gap-1.5 shadow-sm border border-white/10">
-                      <span className={micOn ? 'text-teal-300' : 'text-red-400'}>
+
+                  <div className="absolute bottom-3 left-3 z-10">
+                    <span className="cr-video-namebar">
+                      <span className={micOn ? 'text-[var(--accent-text)]' : 'text-[var(--error)]'}>
                         {micOn ? <Mic className="h-3.5 w-3.5" /> : <MicOff className="h-3.5 w-3.5" />}
                       </span>
                       <span>{viewerName} (Bạn)</span>
@@ -1878,11 +2166,13 @@ export function ClassroomStage({
               </div>
             )}
 
-            {/* Optional Device Picker Popover above Zoom bar */}
+            {/* Optional Device Picker Popover above Dock */}
             {devicesOpen && (
-              <div className="p-3 rounded-xl bg-[#181A20] border border-white/15 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs shrink-0">
-                <div className="space-y-1">
-                  <label className="block text-white/75 font-semibold">Micro thu âm (AEC/NS/AGC)</label>
+              <div className="cr-box grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs shrink-0">
+                <div className="space-y-1.5">
+                  <label className="block text-[var(--text-secondary)] font-medium">
+                    Micro thu âm (AEC/NS/AGC)
+                  </label>
                   <select
                     value={selectedAudioId}
                     onChange={(e) => {
@@ -1890,7 +2180,7 @@ export function ClassroomStage({
                       setSelectedAudioId(nextId);
                       void startLocalPreview({ audioDeviceId: nextId, videoDeviceId: selectedVideoId });
                     }}
-                    className="w-full h-8 px-2 rounded bg-[#0F1115] border border-white/20 text-white"
+                    className="cr-field"
                   >
                     <option value="">Mặc định hệ thống</option>
                     {audioInputs.map((d, idx) => (
@@ -1900,8 +2190,10 @@ export function ClassroomStage({
                     ))}
                   </select>
                 </div>
-                <div className="space-y-1">
-                  <label className="block text-white/75 font-semibold">Camera HD (720p)</label>
+                <div className="space-y-1.5">
+                  <label className="block text-[var(--text-secondary)] font-medium">
+                    Camera HD (720p)
+                  </label>
                   <select
                     value={selectedVideoId}
                     onChange={(e) => {
@@ -1909,7 +2201,7 @@ export function ClassroomStage({
                       setSelectedVideoId(nextId);
                       void startLocalPreview({ audioDeviceId: selectedAudioId, videoDeviceId: nextId });
                     }}
-                    className="w-full h-8 px-2 rounded bg-[#0F1115] border border-white/20 text-white"
+                    className="cr-field"
                   >
                     <option value="">Mặc định hệ thống</option>
                     {videoInputs.map((d, idx) => (
@@ -1923,12 +2215,14 @@ export function ClassroomStage({
             )}
           </>
         ) : (
-          <div className="my-auto w-full max-w-md mx-auto p-5 rounded-xl bg-white/10 border border-white/15 text-center space-y-3">
-            <p className="text-sm font-bold">Chế độ dự phòng: Google Meet / Zoom Link</p>
-            <p className="text-xs text-white/75">
+          <div className="cr-box my-auto w-full max-w-md mx-auto text-center space-y-3 p-5">
+            <p className="text-sm font-semibold text-[var(--text-primary)]">
+              Chế độ dự phòng: Google Meet / Zoom Link
+            </p>
+            <p className="text-xs text-[var(--text-secondary)]">
               Liên kết dưới đây được đồng bộ tức thời cho cả Giảng viên và Học viên.
             </p>
-            <div className="font-mono text-xs px-3 py-2 rounded bg-black/30 truncate">
+            <div className="cr-field font-mono text-xs truncate text-left">
               {activeJoinUrl}
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2">
@@ -1942,13 +2236,13 @@ export function ClassroomStage({
               </Button>
             </div>
             {canManageSession && (
-              <div className="pt-3 border-t border-white/10 flex gap-2">
+              <div className="pt-3 border-t border-[var(--border)] flex gap-2">
                 <input
                   type="url"
                   value={manualUrlDraft}
                   onChange={(e) => setManualUrlDraft(e.target.value)}
                   placeholder="https://meet.google.com/..."
-                  className="flex-1 h-8 px-2.5 rounded bg-black/30 border border-white/20 text-xs text-white"
+                  className="cr-field flex-1"
                 />
                 <Button
                   variant="primary"
@@ -1965,36 +2259,35 @@ export function ClassroomStage({
         )}
       </div>
 
-      {/* Sleek Zoom / Google Meet Consolidated Bottom Dock (Single Row, Non-Clipping) */}
-      <details className="classroom-media-tools"><summary>Công cụ video</summary>
-      <footer className="bg-[#12151D] border-t border-white/10 px-3 sm:px-5 py-2 shrink-0 flex items-center justify-between gap-2 sm:gap-4">
-        {/* Left: Meeting Status & Room Health */}
+      {/* Bottom Consolidated Control Dock */}
+      <footer className="cr-dock" aria-label="Điều khiển phòng học">
+        {/* Left: Meeting Status & Connection Health */}
         <div
-          className="flex items-center gap-2 sm:gap-3 min-w-0 max-w-[200px] sm:max-w-[260px]"
+          className="cr-dock-left"
           title={activeRoomCode ? `Phòng: ${activeRoomCode}` : undefined}
         >
-          <span
-            className={`h-2.5 w-2.5 rounded-full shrink-0 ${
-              partnerOnline ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'
-            }`}
-          />
+          <span className={`cr-dot ${partnerOnline ? 'cr-dot--online' : 'cr-dot--waiting'}`} />
           <div className="min-w-0">
-            <p className="text-xs font-semibold text-white truncate">
+            <p className="text-xs font-medium text-[var(--text-primary)] truncate max-w-[160px]">
               {partnerOnline ? partnerName : `Chờ ${partnerRoleLabel.toLowerCase()}...`}
             </p>
             <p
-              className="text-[10px] font-mono text-white/50 truncate flex items-center gap-1"
-              title={rtcStats ? `RTT: ${rtcStats.rttMs ?? 0}ms · Loss: ${rtcStats.packetLossPct ?? 0}%` : undefined}
+              className="cr-dock-meta"
+              title={
+                rtcStats
+                  ? `RTT: ${rtcStats.rttMs ?? 0}ms · Loss: ${rtcStats.packetLossPct ?? 0}%`
+                  : undefined
+              }
             >
-              <Users className="h-3 w-3 text-white/40" />
+              <Users className="h-3 w-3" aria-hidden="true" />
               <span>{participants.length}/2</span>
               <span>·</span>
-              <ShieldCheck className="h-3 w-3 text-emerald-400/90" />
-              <span className="text-emerald-400/90 font-medium">P2P</span>
+              <ShieldCheck className="h-3 w-3 text-[var(--accent-text)]" aria-hidden="true" />
+              <span className="text-[var(--accent-text)]">P2P</span>
               {(realLatencyMs !== null || rtcStats?.rttMs !== undefined) && (
                 <>
                   <span>·</span>
-                  <Wifi className="h-3 w-3 text-white/40" />
+                  <Wifi className="h-3 w-3" aria-hidden="true" />
                   <span>{realLatencyMs ?? rtcStats?.rttMs ?? '—'}ms</span>
                 </>
               )}
@@ -2002,100 +2295,99 @@ export function ClassroomStage({
           </div>
         </div>
 
-        {/* Center: Meeting Action Cluster (Compact, Sleek, No-Scrollbar, Never Clipped) */}
-        <div className="flex items-center justify-center gap-1.5 sm:gap-2 flex-nowrap">
-          {/* Mic */}
+        {/* Center: Media & Classroom Controls */}
+        <div className="cr-dock-center">
           <button
             type="button"
             onClick={onToggleMic}
             aria-label={micOn ? 'Tắt micro' : 'Bật micro'}
-            className={`h-10 px-3 sm:px-3.5 rounded-full text-xs font-semibold flex items-center gap-1.5 cursor-pointer ui-transition shadow-sm shrink-0 ${
-              micOn
-                ? 'bg-zinc-800 hover:bg-zinc-700 text-white'
-                : 'bg-red-600 hover:bg-red-500 text-white ring-2 ring-red-500/40'
-            }`}
+            className={`cr-dock-btn ${micOn ? '' : 'cr-dock-btn--danger'}`}
             title={micOn ? 'Micro đang bật (bấm để tắt)' : 'Micro đã tắt (bấm để bật)'}
           >
-            {micOn ? <Mic className="h-4 w-4 text-emerald-400" /> : <MicOff className="h-4 w-4" />}
-            <span className="hidden sm:inline">{micOn ? 'Mic Bật' : 'Muted'}</span>
+            {micOn ? (
+              <Mic className="h-4 w-4 text-[var(--accent-text)]" />
+            ) : (
+              <MicOff className="h-4 w-4" />
+            )}
+            <span className="hidden sm:inline">{micOn ? 'Micro' : 'Đã tắt mic'}</span>
           </button>
 
-          {/* Cam */}
           <button
             type="button"
             onClick={onToggleCam}
             aria-label={camOn ? 'Tắt camera' : 'Bật camera'}
-            className={`h-10 px-3 sm:px-3.5 rounded-full text-xs font-semibold flex items-center gap-1.5 cursor-pointer ui-transition shadow-sm shrink-0 ${
-              camOn
-                ? 'bg-zinc-800 hover:bg-zinc-700 text-white'
-                : 'bg-red-600 hover:bg-red-500 text-white ring-2 ring-red-500/40'
-            }`}
+            className={`cr-dock-btn ${camOn ? '' : 'cr-dock-btn--danger'}`}
             title={camOn ? 'Camera đang bật (bấm để tắt)' : 'Camera đã tắt (bấm để bật)'}
           >
-            {camOn ? <Video className="h-4 w-4 text-emerald-400" /> : <VideoOff className="h-4 w-4" />}
-            <span className="hidden sm:inline">{camOn ? 'Cam Bật' : 'Cam Tắt'}</span>
+            {camOn ? (
+              <Video className="h-4 w-4 text-[var(--accent-text)]" />
+            ) : (
+              <VideoOff className="h-4 w-4" />
+            )}
+            <span className="hidden sm:inline">{camOn ? 'Camera' : 'Đã tắt cam'}</span>
           </button>
 
-          {/* Screen Share */}
           <button
             type="button"
             onClick={() => void handleToggleScreenShare()}
-            className={`h-10 w-10 sm:w-auto sm:px-3.5 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ui-transition shadow-sm shrink-0 ${
-              sharingScreen
-                ? 'bg-emerald-500 text-black font-bold ring-2 ring-emerald-400/40'
-                : 'bg-zinc-800 hover:bg-zinc-700 text-white'
-            }`}
+            className={`cr-dock-btn ${sharingScreen ? 'cr-dock-btn--active' : ''}`}
             title={sharingScreen ? 'Dừng chia sẻ màn hình' : 'Chia sẻ màn hình'}
           >
-            {sharingScreen ? <MonitorOff className="h-4 w-4" /> : <MonitorUp className="h-4 w-4 text-teal-300" />}
-            <span className="hidden md:inline">{sharingScreen ? 'Dừng Share' : 'Trình chiếu'}</span>
+            {sharingScreen ? (
+              <MonitorOff className="h-4 w-4" />
+            ) : (
+              <MonitorUp className="h-4 w-4 text-[var(--accent-text)]" />
+            )}
+            <span className="hidden md:inline">
+              {sharingScreen ? 'Dừng trình chiếu' : 'Trình chiếu'}
+            </span>
           </button>
 
-          {/* Raise Hand */}
           <button
             type="button"
             onClick={onToggleHand}
-            className={`h-10 w-10 rounded-full text-xs font-semibold flex items-center justify-center cursor-pointer ui-transition shadow-sm shrink-0 ${
-              handRaised
-                ? 'bg-amber-400 text-black font-bold ring-2 ring-amber-400/40'
-                : 'bg-zinc-800 hover:bg-zinc-700 text-white'
-            }`}
+            aria-label={handRaised ? 'Hạ tay phát biểu' : 'Giơ tay phát biểu'}
+            className={`cr-dock-btn cr-dock-btn--icon ${handRaised ? 'cr-dock-btn--warn' : ''}`}
             title={handRaised ? 'Hạ tay phát biểu' : 'Giơ tay phát biểu'}
           >
             <Hand className="h-4 w-4" />
           </button>
 
-          {/* Zoom PiP / Split Layout Toggle */}
           <button
             type="button"
             onClick={() => setLayoutMode((m) => (m === 'overlay' ? 'split' : 'overlay'))}
-            className={`h-10 w-10 rounded-full text-xs font-semibold flex items-center justify-center cursor-pointer ui-transition shadow-sm shrink-0 ${
-              layoutMode === 'overlay'
-                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                : 'bg-zinc-800 hover:bg-zinc-700 text-white'
+            aria-label="Đổi bố cục màn hình video"
+            className={`cr-dock-btn cr-dock-btn--icon ${
+              layoutMode === 'overlay' ? 'cr-dock-btn--active' : ''
             }`}
-            title={layoutMode === 'overlay' ? 'Chế độ hiện tại: Zoom PiP nổi (Bấm chuyển Chia đôi 1-1)' : 'Chế độ hiện tại: Chia đôi 1-1 (Bấm chuyển Zoom PiP)'}
+            title={
+              layoutMode === 'overlay'
+                ? 'Đang ở chế độ nổi (Bấm chuyển Chia đôi 1-1)'
+                : 'Đang chia đôi 1-1 (Bấm chuyển khung nổi)'
+            }
           >
-            {layoutMode === 'overlay' ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+            {layoutMode === 'overlay' ? (
+              <Minimize2 className="h-4 w-4" />
+            ) : (
+              <Maximize2 className="h-4 w-4" />
+            )}
           </button>
 
-          {/* Reactions */}
-          <div className="hidden lg:flex items-center gap-0.5 bg-zinc-800/80 rounded-full px-2 py-1 border border-white/10 shrink-0">
+          <div className="cr-reaction-strip hidden lg:inline-flex" role="group" aria-label="Phản hồi nhanh">
             {['👍', '👏', '❤️', '🎯'].map((emoji) => (
               <button
                 key={emoji}
                 type="button"
                 onClick={() => onSendReaction(emoji)}
-                title="Gửi lời khích lệ"
-                aria-label="Gửi lời khích lệ"
-                className="px-1.5 py-0.5 rounded-full hover:bg-white/20 text-sm cursor-pointer hover:scale-110 ui-transition"
+                title={`Gửi ${emoji}`}
+                aria-label={`Gửi phản hồi ${emoji}`}
+                className="cr-reaction-btn"
               >
-                <span>Giỏi lắm!</span>
+                <span>{emoji}</span>
               </button>
             ))}
           </div>
 
-          {/* Device Settings */}
           <button
             type="button"
             onClick={() => {
@@ -2103,44 +2395,41 @@ export function ClassroomStage({
               setDevicesOpen((v) => !v);
             }}
             aria-label="Cài đặt Mic và Camera"
-            className={`h-10 w-10 rounded-full text-xs font-semibold flex items-center justify-center cursor-pointer ui-transition shadow-sm shrink-0 ${
-              devicesOpen ? 'bg-white/25 text-white' : 'bg-zinc-800 hover:bg-zinc-700 text-white'
-            }`}
+            className={`cr-dock-btn cr-dock-btn--icon ${devicesOpen ? 'cr-dock-btn--active' : ''}`}
             title="Cài đặt thiết bị thu âm & hình ảnh"
           >
             <Settings2 className="h-4 w-4" />
           </button>
 
-          {/* Toggle Study Deck Drawer */}
           {onToggleDeck && (
             <button
               type="button"
               onClick={onToggleDeck}
-              aria-label={deckOpen ? 'Thu gọn bảng' : 'Bảng học tập'}
-              className={`h-10 px-3 sm:px-3.5 rounded-full text-xs font-semibold flex items-center gap-1.5 cursor-pointer ui-transition shadow-sm shrink-0 ${
-                deckOpen
-                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                  : 'bg-zinc-800 hover:bg-zinc-700 text-white'
-              }`}
+              aria-label={deckOpen ? 'Thu gọn bảng học tập' : 'Mở bảng học tập'}
+              className={`cr-dock-btn ${deckOpen ? 'cr-dock-btn--active' : ''}`}
               title={deckOpen ? 'Thu gọn bảng học tập' : 'Mở bảng từ vựng & ghi chú'}
             >
-              {deckOpen ? <PanelRightClose className="h-4 w-4" /> : <PanelRightOpen className="h-4 w-4 text-emerald-400" />}
+              {deckOpen ? (
+                <PanelRightClose className="h-4 w-4" />
+              ) : (
+                <PanelRightOpen className="h-4 w-4 text-[var(--accent-text)]" />
+              )}
               <span className="hidden sm:inline">Bảng học tập</span>
             </button>
           )}
         </div>
 
-        {/* Right: Leave / End Meeting Button */}
-        <div className="flex items-center gap-2 shrink-0">
+        {/* Right: Session Lifecycle / Leave */}
+        <div className="cr-dock-right">
           {sessionStatus === 'completed' && onOpenEvaluation && (
             <button
               type="button"
               onClick={onOpenEvaluation}
-              className="h-10 px-3.5 rounded-full bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 text-xs font-semibold flex items-center gap-1.5 cursor-pointer ui-transition shadow-sm shrink-0"
+              className="cr-dock-btn cr-dock-btn--active"
               title="Xem tiến độ 7 kỹ năng & Đánh giá buổi học"
             >
-              <Sparkles className="h-4 w-4 text-emerald-400" />
-              <span className="hidden sm:inline">Tiến độ & Đánh giá</span>
+              <Sparkles className="h-4 w-4" />
+              <span className="hidden sm:inline">Tiến độ &amp; Đánh giá</span>
             </button>
           )}
 
@@ -2155,10 +2444,8 @@ export function ClassroomStage({
             <button
               type="button"
               onClick={onRequestEndSession || onEndSession}
-              className={`h-10 px-3.5 sm:px-4 rounded-full text-xs font-bold flex items-center gap-1.5 cursor-pointer ui-transition shadow-md shrink-0 ${
-                sessionStatus === 'completed'
-                  ? 'bg-white/15 text-white/60 hover:bg-white/20 cursor-default'
-                  : 'bg-red-600 hover:bg-red-500 text-white ring-2 ring-red-600/30'
+              className={`cr-dock-btn ${
+                sessionStatus === 'completed' ? '' : 'cr-dock-btn--leave'
               }`}
               title="Kết thúc buổi học"
             >
@@ -2172,7 +2459,7 @@ export function ClassroomStage({
             <button
               type="button"
               onClick={onRequestLeave}
-              className="h-10 px-3.5 sm:px-4 rounded-full bg-red-600 hover:bg-red-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer ui-transition shadow-md ring-2 ring-red-600/30 shrink-0"
+              className="cr-dock-btn cr-dock-btn--leave"
               title="Rời phòng học (cần xác nhận)"
             >
               <LogOut className="h-4 w-4" />
@@ -2181,7 +2468,7 @@ export function ClassroomStage({
             </button>
           )}
         </div>
-      </footer></details>
+      </footer>
     </div>
   );
 }

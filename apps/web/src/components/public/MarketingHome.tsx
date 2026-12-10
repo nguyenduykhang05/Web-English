@@ -360,7 +360,7 @@ export default function MarketingHome({ family = false }: { family?: boolean }) 
             </span>
             <span>{say('Một giáo viên · Một học viên', 'One teacher · One learner')}</span>
           </div>
-          <LearningVisual />
+          <LearningVisual showCaption={false} />
           <div className="marketing-scene-caption">
             <span className="scene-caption-icon">
               <MessageCircle aria-hidden="true" />

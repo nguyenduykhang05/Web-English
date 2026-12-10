@@ -118,7 +118,7 @@ export async function restoreLearningContent({ refresh = false }: { refresh?: bo
   }
   for (const lesson of media) {
     const existing = await PracticeMediaLesson.findOne({ slug: lesson.slug }).lean();
-    if (existing && (!existing.isSystem || existing.ownerUserId))
+    if (existing && (existing.isSystem === false || existing.ownerUserId))
       throw new Error('Curriculum slug belongs to a private media lesson');
     const fields = { ...lesson, isSystem: true, isPublished: true };
     const unset = {
@@ -129,7 +129,9 @@ export async function restoreLearningContent({ refresh = false }: { refresh?: bo
       { slug: lesson.slug },
       refresh
         ? { $set: fields, ...(Object.keys(unset).length ? { $unset: unset } : {}) }
-        : { $setOnInsert: fields },
+        : existing && existing.isSystem == null
+          ? { $set: { isSystem: true } }
+          : { $setOnInsert: fields },
       { upsert: true, runValidators: true },
     );
   }

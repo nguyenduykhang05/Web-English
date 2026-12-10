@@ -113,6 +113,7 @@ export function PostSessionEvaluationModal({
   // Status State
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [aiSummarizing, setAiSummarizing] = useState(false);
   const [reportSaved, setReportSaved] = useState(false);
   const [skillsReady, setSkillsReady] = useState(false);
   const [assessedSkills, setAssessedSkills] = useState<(keyof SkillRatings)[]>([]);
@@ -248,6 +249,56 @@ export function PostSessionEvaluationModal({
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = 'en-US';
     window.speechSynthesis.speak(utterance);
+  };
+
+  const handleAiSuggestSummary = async () => {
+    setAiSummarizing(true);
+    try {
+      const res = await apiJson<{
+        summary?: string;
+        result?: {
+          draftSummary?: string;
+          strengths?: string[];
+          weaknesses?: string[];
+          nextFocus?: string;
+          homeworkSuggestion?: string;
+        };
+      }>('/api/v1/ai/session-summary', {
+        method: 'POST',
+        body: JSON.stringify({ sessionId }),
+      });
+      if (!res.ok) {
+        pushToast({
+          tone: 'danger',
+          title: 'Chưa thể tạo gợi ý AI',
+          description: res.message,
+        });
+        return;
+      }
+      const structured = res.data.result ?? {};
+      if (structured.draftSummary || res.data.summary) {
+        setSummary(structured.draftSummary || res.data.summary || '');
+      }
+      if (Array.isArray(structured.strengths) && structured.strengths.length > 0) {
+        setStrengthsText(structured.strengths.join(', '));
+      }
+      if (Array.isArray(structured.weaknesses) && structured.weaknesses.length > 0) {
+        setWeaknessesText(structured.weaknesses.join(', '));
+      }
+      if (structured.nextFocus) {
+        setNextFocus(structured.nextFocus);
+      }
+      if (structured.homeworkSuggestion) {
+        setHomeworkSuggestion(structured.homeworkSuggestion);
+      }
+      pushToast({
+        tone: 'success',
+        title: 'AI đã điền bản nháp nhận xét buổi học',
+        description: 'Giảng viên vui lòng rà soát và chỉnh sửa trước khi gửi về App & Email học viên.',
+      });
+    } finally {
+      setAiSummarizing(false);
+    }
   };
 
   // Submit Teacher Report
@@ -726,10 +777,22 @@ export function PostSessionEvaluationModal({
                       </div>
 
                       {/* Summary */}
-                      <div className="p-4 rounded-xl bg-[#1A1D27] border border-white/10 space-y-1.5">
-                        <label className="text-xs font-bold text-white block">
-                          Nhận xét tổng quan buổi học (Summary)
-                        </label>
+                      <div className="p-4 rounded-xl bg-[#1A1D27] border border-white/10 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <label className="text-xs font-bold text-white block">
+                            Nhận xét tổng quan buổi học (Summary)
+                          </label>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            disabled={aiSummarizing}
+                            onClick={() => void handleAiSuggestSummary()}
+                          >
+                            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>{aiSummarizing ? 'AI đang tổng hợp...' : 'Gợi ý tóm tắt bằng AI'}</span>
+                          </Button>
+                        </div>
                         <textarea
                           rows={3}
                           value={summary}

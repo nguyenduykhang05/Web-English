@@ -2,10 +2,14 @@ import dayjs from 'dayjs';
 import mongoose from 'mongoose';
 import { Homework } from '../../curriculum/models/homework.model.js';
 import { Enrollment } from '../../enrollments/models/enrollment.model.js';
+import { GrammarNode } from '../../grammar/models/grammarNode.model.js';
+import { UserGrammarProgress } from '../../grammar/models/userGrammarProgress.model.js';
 import { LearningPath } from '../../learningPaths/models/learningPath.model.js';
 import { getStudentBalance } from '../../ledger/services/ledger.service.js';
 import { Invoice } from '../../payments/models/invoice.model.js';
 import { listPayrolls } from '../../payroll/services/payroll.service.js';
+import { PracticeMediaLesson } from '../../practice/models/practiceMediaLesson.model.js';
+import { UserVocabProgress } from '../../practice/models/userVocabProgress.model.js';
 import {
   getTeacherQualityMetrics,
   listQualityAlerts,
@@ -20,7 +24,12 @@ import { StudentProfile } from '../../students/models/studentProfile.model.js';
 import { User } from '../../users/models/user.model.js';
 import { TeacherApplication } from '../../teachers/models/teacherApplication.model.js';
 import { PlacementSubmission } from '../../learningPaths/models/placementSubmission.model.js';
-import { loadLearningContext, measuredSkills } from '../../learningPaths/services/learningEvidence.service.js';
+import {
+  estimateRemaining,
+  loadLearningContext,
+  measuredSkills,
+} from '../../learningPaths/services/learningEvidence.service.js';
+import { GOAL_SKILLS, SKILL_NAMES } from '../../learningPaths/services/personalization.helper.js';
 
 export async function getStudentDashboard(studentId: string) {
   await ensureLiveDemoSessionWindow();
@@ -40,7 +49,7 @@ export async function getStudentDashboard(studentId: string) {
         .limit(10)
         .select('_id title startAt endedAt endAt teacherId')
         .lean(),
-      StudentProfile.findOne({ userId: studentId }).select('currentCefr skillScores goal').lean(),
+      StudentProfile.findOne({ userId: studentId }).select('currentCefr skillScores goal weaknesses').lean(),
       ProgressSnapshot.find({ studentId }).sort({ capturedAt: 1 }).limit(12).lean(),
       SessionReport.find({ studentId }).sort({ submittedAt: -1 }).limit(5).lean(),
     ]);
@@ -72,13 +81,112 @@ export async function getStudentDashboard(studentId: string) {
 
   const context = await loadLearningContext(studentId);
   const observed = measuredSkills(context);
+  const resolvedCefr = context.evidence.some((item) => item.eligible && item.level)
+    ? profile?.currentCefr ?? null
+    : null;
+  const targetCefrForQuery = resolvedCefr ?? 'A1';
+
+  const [grammarNodes, grammarProgress, dueVocabCount, mediaMatch, latestPath] = await Promise.all([
+    GrammarNode.find({ cefrLevel: targetCefrForQuery }).sort({ order: 1 }).limit(12).select('slug titleVi cefrLevel').lean(),
+    UserGrammarProgress.find({ studentId, cefrLevel: targetCefrForQuery }).select('nodeSlug starsEarned').lean(),
+    UserVocabProgress.countDocuments({ studentId, dueAt: { $lte: new Date() } }),
+    PracticeMediaLesson.findOne({ cefrLevel: targetCefrForQuery, isPublished: true })
+      .sort({ createdAt: -1 })
+      .select('slug titleVi cefrLevel')
+      .lean(),
+    LearningPath.findOne({ studentId }).sort({ createdAt: -1 }).lean(),
+  ]);
+
+  const masteredSlugs = new Set(
+    grammarProgress.filter((p) => (p.starsEarned ?? 0) >= 2).map((p) => p.nodeSlug),
+  );
+  const nextGrammar = grammarNodes.find((n) => !masteredSlugs.has(n.slug)) ?? grammarNodes[0];
+
+  const weakestSkillKeys = [...observed]
+    .sort((a, b) => (profile?.skillScores?.[a] ?? 0) - (profile?.skillScores?.[b] ?? 0))
+    .slice(0, 2);
+  const weakestLabels = [
+    ...weakestSkillKeys.map((k) => SKILL_NAMES[k] ?? k),
+    ...(profile?.weaknesses ?? []).slice(0, 2),
+  ].slice(0, 3);
+
+  const dailyTasks: {
+    id: string;
+    kind: 'grammar' | 'vocab' | 'audio';
+    title: string;
+    reason: string;
+    href: string;
+  }[] = [];
+
+  if (dueVocabCount > 0) {
+    dailyTasks.push({
+      id: 'daily-vocab',
+      kind: 'vocab',
+      title: `Ôn ${dueVocabCount} thẻ từ vựng SRS đến hạn`,
+      reason: 'Củng cố từ vựng đã lưu từ các buổi học 1-1',
+      href: '/student/vocab',
+    });
+  }
+  if (nextGrammar) {
+    dailyTasks.push({
+      id: `daily-grammar-${nextGrammar.slug}`,
+      kind: 'grammar',
+      title: `Ngữ pháp ${nextGrammar.cefrLevel}: ${nextGrammar.titleVi}`,
+      reason:
+        weakestSkillKeys.includes('grammar')
+          ? 'Ưu tiên củng cố kỹ năng Ngữ pháp đang yếu'
+          : `Bám sát trình độ ${nextGrammar.cefrLevel} hiện tại của bạn`,
+      href: `/student/vocab?tab=grammar&level=${nextGrammar.cefrLevel}`,
+    });
+  }
+  if (mediaMatch) {
+    dailyTasks.push({
+      id: `daily-audio-${mediaMatch.slug}`,
+      kind: 'audio',
+      title: `Luyện nghe & nói: ${mediaMatch.titleVi}`,
+      reason: `Bài thực hành đúng bậc ${mediaMatch.cefrLevel}`,
+      href: '/student/lab?tab=media',
+    });
+  }
+
+  let paceForecast: {
+    paceStatus: string;
+    estimatedRemainingSessions: number;
+    sessionsPerWeek: number;
+    projectedDateIso: string | null;
+    gainPerLesson: number | null;
+  } | null = null;
+  if (latestPath) {
+    const goalSkills = GOAL_SKILLS[latestPath.goalType] ?? GOAL_SKILLS.other;
+    const est = estimateRemaining(context, latestPath.targetCefr, goalSkills);
+    const spw = Math.max(1, latestPath.sessionsPerWeek || 2);
+    const remainingForGoal = Math.max(0, est.sessions);
+    const weeksNeeded = remainingForGoal / spw;
+    const projectedDateIso =
+      remainingForGoal > 0
+        ? new Date(Date.now() + Math.ceil(weeksNeeded * 7) * 86_400_000).toISOString()
+        : null;
+    paceForecast = {
+      paceStatus: latestPath.paceStatus,
+      estimatedRemainingSessions: remainingForGoal,
+      sessionsPerWeek: spw,
+      projectedDateIso,
+      gainPerLesson: est.gainPerLesson ?? null,
+    };
+  }
+
   return {
     remainingSessions,
-    currentCefr: context.evidence.some((item) => item.eligible && item.level) ? profile?.currentCefr ?? null : null,
+    currentCefr: resolvedCefr,
     goal: profile?.goal,
     skillScores: Object.fromEntries(['listening', 'speaking', 'reading', 'writing', 'vocabulary', 'grammar', 'pronunciation']
       .map((skill) => [skill, observed.includes(skill as typeof observed[number]) ? profile?.skillScores[skill as typeof observed[number]] ?? 0 : 0])),
     measuredSkills: observed,
+    personalizedPlan: {
+      weakestSkills: weakestLabels,
+      dailyTasks,
+      paceForecast,
+    },
     upcomingSessions: upcoming.map((s) => ({
       id: String(s._id),
       title: s.title,
@@ -255,6 +363,64 @@ export async function getAdminDashboard() {
     weekBuckets[idx] += 1;
   }
 
+  // Operational business & teaching quality analytics (conversion, renewal, retention, teacher ranking)
+  const [trialStudentIds, paidEnrollmentCounts, activeEnrolledStudentIds, recentAttendedStudentIds, teachersList] =
+    await Promise.all([
+      Session.distinct('studentId', { isTrial: true, status: 'completed' }),
+      Enrollment.aggregate<{ _id: unknown; count: number }>([
+        { $match: { status: { $in: ['active', 'completed', 'paused'] } } },
+        { $group: { _id: '$studentId', count: { $sum: 1 } } },
+      ]),
+      Enrollment.distinct('studentId', { status: 'active' }),
+      Session.distinct('studentId', { status: 'completed', startAt: { $gte: thirtyDaysAgo } }),
+      User.find({ _id: { $in: teacherIds } }).select('fullName').limit(10).lean(),
+    ]);
+
+  const paidStudentSet = new Set(paidEnrollmentCounts.map((r) => String(r._id)));
+  const convertedTrials = trialStudentIds.filter((sid) => paidStudentSet.has(String(sid))).length;
+  const trialConversionRate =
+    trialStudentIds.length > 0 ? Math.round((convertedTrials / trialStudentIds.length) * 100) : null;
+
+  const renewedStudents = paidEnrollmentCounts.filter((r) => r.count >= 2).length;
+  const renewalRate =
+    paidEnrollmentCounts.length > 0
+      ? Math.round((renewedStudents / paidEnrollmentCounts.length) * 100)
+      : null;
+
+  const recentAttendedSet = new Set(recentAttendedStudentIds.map((sid) => String(sid)));
+  const retainedActive = activeEnrolledStudentIds.filter((sid) =>
+    recentAttendedSet.has(String(sid)),
+  ).length;
+  const activeRetentionRate =
+    activeEnrolledStudentIds.length > 0
+      ? Math.round((retainedActive / activeEnrolledStudentIds.length) * 100)
+      : null;
+
+  const teacherQualityRanking = await Promise.all(
+    teachersList.map(async (t) => {
+      const tid = String(t._id);
+      const [metrics, noShowCount] = await Promise.all([
+        getTeacherQualityMetrics(tid),
+        Session.countDocuments({
+          teacherId: tid,
+          status: 'no_show_teacher',
+          startAt: { $gte: thirtyDaysAgo },
+        }),
+      ]);
+      return {
+        teacherId: tid,
+        teacherName: t.fullName,
+        completedSessions: metrics.completedSessions,
+        ratingAvg: metrics.ratingAvg,
+        onTimeReportRate: metrics.onTimeReportRate,
+        noShowCount,
+      };
+    }),
+  );
+  teacherQualityRanking.sort(
+    (a, b) => (b.ratingAvg ?? 0) - (a.ratingAvg ?? 0) || b.completedSessions - a.completedSessions,
+  );
+
   return {
     kpis: {
       activeStudentsCount,
@@ -265,6 +431,12 @@ export async function getAdminDashboard() {
       openAlertsCount: alertsSummary.openCount,
       pendingTeacherProfilesCount,
       unassignedPlacementsCount,
+    },
+    analytics: {
+      trialConversionRate,
+      renewalRate,
+      activeRetentionRate,
+      teacherQualityRanking,
     },
     weeklyThroughput: weekBuckets.map((count, i) => ({
       week: `Tuần ${i + 1}`,

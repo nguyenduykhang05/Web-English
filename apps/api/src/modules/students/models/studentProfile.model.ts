@@ -17,6 +17,7 @@ export interface IStudentProfile extends Document {
     email?: string;
     relationship?: string;
   };
+  guardianAccessToken?: string;
   goal?: {
     goalType: GoalType;
     targetScore?: string;
@@ -53,6 +54,7 @@ const studentProfileSchema = new Schema<IStudentProfile>(
       email: { type: String },
       relationship: { type: String },
     },
+    guardianAccessToken: { type: String, index: true, sparse: true },
     goal: {
       goalType: {
         type: String,

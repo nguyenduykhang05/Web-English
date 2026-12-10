@@ -21,6 +21,16 @@ export async function getLearningJourney(studentId: string) {
   const completedLevelTest = await LevelAttempt.exists({ studentId, status: 'submitted' });
   const placementDone = profile?.placementStatus === 'graded' || placement?.status === 'graded' || Boolean(completedLevelTest);
   const pathApproved = path?.milestones.some((m) => m.status !== 'proposed' && m.status !== 'rejected');
+  let currentExam = exam;
+  if (exam && enrollment) {
+    if (exam.enrollmentId) {
+      currentExam = String(exam.enrollmentId) === String(enrollment._id) ? exam : null;
+    } else if (exam.createdAt && enrollment.createdAt
+      && new Date(exam.createdAt).getTime() < new Date(enrollment.createdAt).getTime()) {
+      currentExam = null;
+    }
+  }
+  const isActivelyStudying = enrollment?.status === 'active' && (Boolean(upcoming) || balance > 0);
   let stage = 0;
   let title = 'Hoàn thành bài kiểm tra đầu vào';
   let description = 'Làm bài để giáo viên xác định trình độ, kỹ năng cần ưu tiên và lộ trình phù hợp.';
@@ -36,27 +46,34 @@ export async function getLearningJourney(studentId: string) {
     stage = 1; title = 'Chờ giáo viên phê duyệt lộ trình';
     href = '/student/path?tab=roadmap';
     description = 'Kết quả đầu vào đã có. Các chặng đề xuất cần được giáo viên xác nhận trước khi áp dụng.';
-  } else if (placementDone && pathApproved && !enrollment && !exam) {
+  } else if (placementDone && pathApproved && !enrollment && !currentExam) {
     stage = 2; title = 'Chọn gói học và hoàn tất học phí'; href = '/student/billing';
     description = 'Số buổi học được cộng sau khi thanh toán được xác nhận.';
   } else if (enrollment?.status === 'paused') {
     stage = 3; title = 'Gói học đang tạm dừng'; href = '/student/billing';
     description = 'Liên hệ trung tâm hoặc xem thông tin gói để tiếp tục học.';
-  } else if (exam?.status === 'assigned') {
-    stage = 4; title = 'Làm bài kiểm tra cuối khóa';
-    description = `Giáo viên đã giao ${exam.title}. Xem yêu cầu và hoàn thành bài thi trong mục bài kiểm tra.`;
-  } else if (exam?.status === 'submitted') {
+  } else if (currentExam?.status === 'submitted') {
     stage = 4; title = 'Chờ giáo viên đánh giá cuối khóa'; href = '/student/progress';
     description = 'Bài đã nộp. Điểm, nhận xét và kết quả Pass/Fail sẽ được công bố sau khi giáo viên chấm.';
-  } else if (exam?.status === 'graded') {
-    stage = exam.passed ? 5 : 4; title = exam.passed ? 'Xem kết quả và mục tiêu tiếp theo' : 'Ôn bổ sung trước khi thi lại';
-    href = '/student/progress'; description = exam.nextSteps ?? 'Xem nhận xét và trao đổi với giáo viên về bước tiếp theo.';
+  } else if (currentExam?.status === 'graded' && currentExam.passed) {
+    stage = 5; title = 'Xem kết quả và mục tiêu tiếp theo'; href = '/student/progress';
+    description = currentExam.nextSteps ?? 'Xem nhận xét và trao đổi với giáo viên về bước tiếp theo.';
+  } else if (isActivelyStudying) {
+    stage = 3; href = '/student/booking';
+    title = upcoming ? 'Chuẩn bị cho buổi học sắp tới' : 'Đặt buổi học tiếp theo';
+    description = upcoming
+      ? `Buổi ${upcoming.title} đã được xếp lịch. Hoàn thành bài tập trước buổi học.`
+      : `Bạn có ${balance} buổi trong sổ buổi học. Chọn thời gian phù hợp với giáo viên.`;
+  } else if (currentExam?.status === 'assigned') {
+    stage = 4; title = 'Làm bài kiểm tra cuối khóa';
+    description = `Giáo viên đã giao ${currentExam.title}. Xem yêu cầu và hoàn thành bài thi trong mục bài kiểm tra.`;
+  } else if (currentExam?.status === 'graded') {
+    stage = 4; title = 'Ôn bổ sung trước khi thi lại'; href = '/student/progress';
+    description = currentExam.nextSteps ?? 'Xem nhận xét và trao đổi với giáo viên về bước tiếp theo.';
   } else if (enrollment) {
     stage = 3; href = '/student/booking';
-    title = upcoming ? 'Chuẩn bị cho buổi học sắp tới' : balance > 0 ? 'Đặt buổi học tiếp theo' : 'Chờ đánh giá kết thúc khóa';
-    description = upcoming ? `Buổi ${upcoming.title} đã được xếp lịch. Hoàn thành bài tập trước buổi học.`
-      : balance > 0 ? `Bạn có ${balance} buổi trong sổ buổi học. Chọn thời gian phù hợp với giáo viên.`
-        : 'Gói không còn buổi khả dụng. Liên hệ giáo viên về bài đánh giá cuối khóa hoặc gói tiếp theo.';
+    title = 'Chờ đánh giá kết thúc khóa';
+    description = 'Gói không còn buổi khả dụng. Liên hệ giáo viên về bài đánh giá cuối khóa hoặc gói tiếp theo.';
   }
   return { stage, title, description, href, balance,
     steps: ['Kiểm tra đầu vào', 'Duyệt lộ trình', 'Gói học & học phí', 'Học & luyện tập', 'Đánh giá cuối khóa', 'Kết quả & mục tiêu mới'] };

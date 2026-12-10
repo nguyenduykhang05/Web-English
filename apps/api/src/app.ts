@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'crypto';
 import express from 'express';
 import cors from 'cors';
@@ -28,6 +31,7 @@ import aiRoutes from './modules/ai/routes.js';
 import storageRoutes from './modules/storage/routes.js';
 import practiceRoutes from './modules/practice/routes.js';
 import mentorshipRoutes from './modules/mentorship/routes.js';
+import grammarRoutes from './modules/grammar/routes.js';
 import {
   enrollmentRoutes,
   invoiceRoutes,
@@ -43,6 +47,7 @@ const logger = pino({
 
 export function createApp() {
   const app = express();
+  app.set('trust proxy', 1);
 
   app.use((req, _res, next) => {
     const requestId = randomUUID();
@@ -51,7 +56,12 @@ export function createApp() {
     next();
   });
 
-  app.use(helmet());
+  app.use(
+    helmet({
+      contentSecurityPolicy: false,
+      crossOriginEmbedderPolicy: false,
+    }),
+  );
   app.use(
     cors({
       origin: env.CORS_ORIGIN,
@@ -102,9 +112,35 @@ export function createApp() {
   app.use('/api/v1/ai', aiRoutes);
   app.use('/api/v1/practice', practiceRoutes);
   app.use('/api/v1/lesson-requests', mentorshipRoutes);
+  app.use('/api/v1/grammar', grammarRoutes);
   app.get('/api/v1/audit-logs', requireAuth, requireRole('admin'), getAuditLogsController);
 
   app.use('/api/v1', notFoundHandler);
+
+  if (!isTest) {
+    const webDistDir = path.resolve(
+      path.dirname(fileURLToPath(import.meta.url)),
+      '../../web/dist',
+    );
+    const webIndexHtml = path.join(webDistDir, 'index.html');
+    if (fs.existsSync(webIndexHtml)) {
+      app.use(express.static(webDistDir, { index: false, maxAge: '1d' }));
+      app.get('*', (req, res, next) => {
+        if (
+          req.path === '/api' ||
+          req.path.startsWith('/api/') ||
+          req.path.startsWith('/socket.io') ||
+          req.path === '/health' ||
+          req.path.startsWith('/docs')
+        ) {
+          return next();
+        }
+        res.setHeader('Cache-Control', 'no-cache');
+        return res.sendFile(webIndexHtml);
+      });
+    }
+  }
+
   app.use(errorHandler);
 
   return app;

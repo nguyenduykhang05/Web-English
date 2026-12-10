@@ -247,6 +247,70 @@ export default function AdminDashboardPage() {
           </DeskLink>
         </DeskSection>
         <DeskSection
+          title="Hiệu quả vận hành & Chất lượng giảng dạy"
+          icon={GraduationCap}
+          description="Tỷ lệ chuyển đổi học thử, gia hạn gói, duy trì học đều và bảng theo dõi chất lượng giảng viên."
+        >
+          <div className="grid grid-cols-3 gap-3 py-2 border-y border-[var(--border)] text-sm">
+            <div>
+              <span className="block text-xs text-[var(--text-secondary)]">Chuyển đổi học thử</span>
+              <strong className="text-base font-semibold text-[var(--text-primary)]">
+                {dashboard?.analytics?.trialConversionRate !== null &&
+                dashboard?.analytics?.trialConversionRate !== undefined
+                  ? `${dashboard.analytics.trialConversionRate}%`
+                  : '—'}
+              </strong>
+            </div>
+            <div>
+              <span className="block text-xs text-[var(--text-secondary)]">Tỷ lệ gia hạn gói</span>
+              <strong className="text-base font-semibold text-[var(--text-primary)]">
+                {dashboard?.analytics?.renewalRate !== null &&
+                dashboard?.analytics?.renewalRate !== undefined
+                  ? `${dashboard.analytics.renewalRate}%`
+                  : '—'}
+              </strong>
+            </div>
+            <div>
+              <span className="block text-xs text-[var(--text-secondary)]">Duy trì học 30 ngày</span>
+              <strong className="text-base font-semibold text-[var(--text-primary)]">
+                {dashboard?.analytics?.activeRetentionRate !== null &&
+                dashboard?.analytics?.activeRetentionRate !== undefined
+                  ? `${dashboard.analytics.activeRetentionRate}%`
+                  : '—'}
+              </strong>
+            </div>
+          </div>
+
+          {dashboard?.analytics?.teacherQualityRanking &&
+            dashboard.analytics.teacherQualityRanking.length > 0 && (
+              <div className="divide-y divide-[var(--border)] mt-2">
+                {dashboard.analytics.teacherQualityRanking.slice(0, 6).map((t) => (
+                  <div
+                    key={t.teacherId}
+                    className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+                  >
+                    <div>
+                      <strong className="text-sm text-[var(--text-primary)]">{t.teacherName}</strong>
+                      <span className="block text-[var(--text-secondary)]">
+                        {t.completedSessions} buổi hoàn thành · Báo cáo đúng hạn:{' '}
+                        {t.onTimeReportRate !== null ? `${t.onTimeReportRate}%` : '—'}
+                      </span>
+                    </div>
+                    <div className="text-right font-mono">
+                      <strong className="text-[var(--accent-text)]">
+                        {t.ratingAvg !== null ? `${t.ratingAvg.toFixed(1)}/5 ★` : 'Chưa có đánh giá'}
+                      </strong>
+                      {t.noShowCount > 0 && (
+                        <span className="block text-[var(--error)]">Vắng: {t.noShowCount}</span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+        </DeskSection>
+
+        <DeskSection
           title="Theo dõi lịch học"
           icon={CalendarDays}
           description="Kiểm tra các buổi đã xếp lịch, lịch sử học và tình trạng từng buổi."

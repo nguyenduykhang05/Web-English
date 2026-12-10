@@ -1,6 +1,6 @@
 import { SectionBanner } from '@/components/ui/SectionBanner';
 import { useCallback, useEffect, useState } from 'react';
-import { BarChart3, Download, Eye, RefreshCw, Search, Users } from 'lucide-react';
+import { BarChart3, Download, Eye, Link2, RefreshCw, Search, Users } from 'lucide-react';
 import { apiJson, ensureAdminSession, getAccessToken } from '@/lib/apiClient';
 import { useUIStore } from '@/stores/useUIStore';
 import { Badge } from '@/components/ui/Badge';
@@ -51,12 +51,12 @@ export interface StudentItem {
 const FALLBACK_STUDENTS: StudentItem[] = [];
 
 const CEFR_COLORS: Record<string, string> = {
-  A1: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border-slate-300',
-  A2: 'bg-sky-100 text-sky-700 dark:bg-sky-900/60 dark:text-sky-300 border-sky-300',
-  B1: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/60 dark:text-emerald-300 border-emerald-300',
-  B2: 'bg-amber-100 text-amber-700 dark:bg-amber-900/60 dark:text-amber-300 border-amber-300',
-  C1: 'bg-purple-100 text-purple-700 dark:bg-purple-900/60 dark:text-purple-300 border-purple-300',
-  C2: 'bg-rose-100 text-rose-700 dark:bg-rose-900/60 dark:text-rose-300 border-rose-300',
+  A1: 'bg-subtle text-ink-secondary border-hairline',
+  A2: 'bg-[var(--primary-subtle)] text-[var(--accent-text)] border-[var(--accent-border)]',
+  B1: 'bg-[var(--status-completed-bg)] text-[var(--status-completed-text)] border-[var(--status-completed-border)]',
+  B2: 'bg-[var(--status-proposed-bg)] text-[var(--status-proposed-text)] border-[var(--status-proposed-border)]',
+  C1: 'bg-[var(--primary-subtle)] text-[var(--accent-text)] border-[var(--accent-border)]',
+  C2: 'bg-[var(--status-alert-bg)] text-[var(--status-alert-text)] border-[var(--status-alert-border)]',
 };
 
 const LIFECYCLE_TONES: Record<
@@ -93,6 +93,31 @@ export default function AdminStudentsPage() {
   const [selectedStudent, setSelectedStudent] = useState<StudentItem | null>(null);
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [exportingCsv, setExportingCsv] = useState(false);
+  const [parentLinkUrl, setParentLinkUrl] = useState('');
+  const [creatingParentLink, setCreatingParentLink] = useState(false);
+
+  const handleCopyParentLink = async (studentUserId: string) => {
+    setCreatingParentLink(true);
+    await ensureAdminSession();
+    const res = await apiJson<{ token: string; path: string; url: string }>(
+      `/api/v1/students/${studentUserId}/guardian-link`,
+      { method: 'POST', body: JSON.stringify({}) },
+    );
+    setCreatingParentLink(false);
+    if (!res.ok) {
+      pushToast({ tone: 'danger', title: 'Chưa tạo được link phụ huynh', description: res.message });
+      return;
+    }
+    const fullUrl =
+      typeof window !== 'undefined' ? `${window.location.origin}${res.data.path}` : res.data.url;
+    setParentLinkUrl(fullUrl);
+    await navigator.clipboard?.writeText(fullUrl).catch(() => {});
+    pushToast({
+      tone: 'success',
+      title: 'Đã sao chép liên kết báo cáo cho Phụ huynh',
+      description: 'Phụ huynh mở trực tiếp để theo dõi lịch học và nhận xét 1-1.',
+    });
+  };
 
   const fetchStudents = useCallback(async () => {
     setLoading(true);
@@ -306,10 +331,10 @@ export default function AdminStudentsPage() {
         </Panel>
 
         <Panel className="p-4">
-          <div className="text-xs font-semibold text-purple-600 dark:text-purple-400">
+          <div className="text-xs font-medium text-ink-secondary">
             {lang === 'vi' ? 'Tổng buổi khả dụng' : 'Available Sessions'}
           </div>
-          <div className="text-2xl font-extrabold text-purple-600 dark:text-purple-400 mt-1.5">
+          <div className="text-2xl font-semibold text-ink mt-1.5">
             {totalRemainingSessions}
           </div>
           <div className="text-[11px] text-ink-muted mt-1">
@@ -596,8 +621,43 @@ export default function AdminStudentsPage() {
               </div>
             </div>
 
+            <div className="p-3.5 rounded-xl border border-hairline bg-subtle/50 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-bold text-ink">Cổng theo dõi dành cho Phụ huynh</div>
+                  <p className="text-[11px] text-ink-secondary">
+                    Gửi đường dẫn chỉ đọc để phụ huynh xem lịch học, chuyên cần và nhận xét sau mỗi buổi.
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={creatingParentLink}
+                  onClick={() => void handleCopyParentLink(selectedStudent.userId)}
+                >
+                  <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{creatingParentLink ? 'Đang tạo...' : 'Tạo & sao chép Link Phụ huynh'}</span>
+                </Button>
+              </div>
+              {parentLinkUrl && (
+                <input
+                  type="text"
+                  readOnly
+                  value={parentLinkUrl}
+                  className="w-full h-8 px-2.5 rounded border border-hairline bg-surface font-mono text-[11px] text-ink"
+                />
+              )}
+            </div>
+
             <div className="flex justify-end pt-2">
-              <Button variant="secondary" onClick={() => setSelectedStudent(null)}>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setSelectedStudent(null);
+                  setParentLinkUrl('');
+                }}
+              >
                 {lang === 'vi' ? 'Đóng' : 'Close'}
               </Button>
             </div>

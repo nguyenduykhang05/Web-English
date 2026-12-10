@@ -9,6 +9,8 @@ import {
 import { AppError } from '../../../middleware/errorHandler.js';
 import {
   exportStudentsCsv,
+  generateGuardianAccessLink,
+  getPublicParentReportByToken,
   getStudentProfile,
   getStudentTimeline,
   listStudents,
@@ -80,6 +82,39 @@ export async function exportStudentsCsvController(req: Request, res: Response, n
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="students.csv"');
     res.send(`\uFEFF${csv}`);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function generateGuardianLinkController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    if (!req.user) throw new AppError(401, 'UNAUTHORIZED', 'Unauthorized');
+    const targetId = !req.params.id || req.params.id === 'me' ? req.user.id : req.params.id;
+    const rotate = Boolean((req.body as { rotate?: boolean })?.rotate);
+    const data = await generateGuardianAccessLink(targetId, rotate, {
+      id: req.user.id,
+      role: req.user.role,
+      ip: req.ip,
+    });
+    res.json({ data });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getPublicParentReportController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    const data = await getPublicParentReportByToken(req.params.token);
+    res.json({ data });
   } catch (err) {
     next(err);
   }

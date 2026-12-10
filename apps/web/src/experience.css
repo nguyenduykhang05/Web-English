@@ -229,41 +229,35 @@
   max-width: none;
   padding: 0;
 }
+.marketing-hero-scene .hero-photo-frame {
+  border-radius: 14px;
+}
 .marketing-hero-scene .hero-learning-image {
-  border-radius: 13px;
+  border-radius: 0;
   object-fit: cover;
   box-shadow: none;
 }
-.marketing-hero-scene .hero-image-float {
-  animation-duration: 9s;
-}
-.marketing-hero-scene .hero-visual-glow,
-.marketing-hero-scene .satellite-audio {
-  display: none;
-}
-.marketing-hero-scene .satellite-book {
-  top: 18px;
-  left: -25px;
-  width: 48px;
-  height: 48px;
-  box-shadow: 0 8px 22px #19376318;
-  background: #fff;
-}
-.marketing-hero-scene .satellite-chat {
-  right: -21px;
-  bottom: 31px;
-}
-.marketing-hero-scene .motion-preference {
+.marketing-hero-scene .motion-preference,
+.marketing-hero-scene .motion-preference.is-compact {
   position: absolute;
-  bottom: 13px;
-  right: 14px;
-  padding: 6px 8px;
-  background: #fffef5ed;
-  color: #3b4d61;
+  bottom: 10px;
+  right: 10px;
+  margin: 0;
+  padding: 5px 9px;
+  background: rgba(11, 16, 23, 0.72);
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border-radius: 7px;
   opacity: 1;
   font-size: 11px;
   z-index: 3;
+}
+.marketing-hero-scene .motion-preference:hover,
+.marketing-hero-scene .motion-preference.is-compact:hover {
+  background: rgba(11, 16, 23, 0.88);
+  color: #ffffff;
 }
 .marketing-scene-caption {
   display: flex;
@@ -1364,8 +1358,8 @@
   letter-spacing: -0.8px;
 }
 .workspace-shell .dashboard-editorial .workspace-hero .hero-visual {
-  max-width: 245px;
-  flex-basis: 33%;
+  max-width: 304px;
+  flex-basis: 304px;
 }
 .workspace-shell .workspace-metrics {
   border-radius: 15px;
@@ -1559,26 +1553,26 @@
 }
 
 [data-theme='dark'] .school-public {
-  --school-paper: #101c2c;
-  --school-bar: #162438;
-  --school-ink: #edf3ff;
-  --school-muted: #b3c2d6;
-  --school-rule: #2a3d55;
-  --school-wash: #21375b;
-  background: #101c2c;
+  --school-paper: var(--background);
+  --school-bar: var(--surface);
+  --school-ink: var(--text-primary);
+  --school-muted: var(--text-secondary);
+  --school-rule: var(--border);
+  --school-wash: var(--surface-elevated);
+  background: var(--background);
 }
 [data-theme='dark'] .school-public .school-header {
-  background: #142236ed;
-  border-color: #2a3d55;
+  background: var(--surface);
+  border-color: var(--border);
 }
 [data-theme='dark'] .marketing-home {
-  --m-ink: #e4edfa;
-  --m-muted: #aabdd4;
-  --m-line: #2c405b;
-  --m-wash: #192d45;
-  --m-blue: #99baff;
-  --m-teal: #8bc5ae;
-  background: #101c2c;
+  --m-ink: var(--text-primary);
+  --m-muted: var(--text-secondary);
+  --m-line: var(--border);
+  --m-wash: var(--surface-elevated);
+  --m-blue: var(--accent-text);
+  --m-teal: var(--accent-text);
+  background: var(--background);
 }
 [data-theme='dark'] .marketing-button.is-primary {
   background: #3d6bd0;
@@ -1649,23 +1643,29 @@
   border-color: #2a3d55;
 }
 [data-theme='dark'] .workspace-shell {
-  --bg-canvas: #101c2c;
-  --bg-subtle: #1c2f48;
-  --border-hairline: #2c405a;
-  --text-primary: #e8f0fc;
-  --text-secondary: #b2c2d8;
-  --text-muted: #a7bbd5;
-  --accent: #a0bfff;
-  --ink-btn: #3e6bd4;
-  --professional-line: #2c405a;
-  --professional-tint: #203958;
+  --bg-canvas: var(--background);
+  --bg-surface: var(--surface);
+  --bg-subtle: var(--surface-elevated);
+  --bg-hover: var(--surface-hover);
+  --border-hairline: var(--border);
+  --border-strong: #3a424e;
+  --text-primary: #edeff2;
+  --text-secondary: #9ca3af;
+  --text-muted: #6b7280;
+  --accent: var(--accent-text);
+  --accent-soft: var(--primary-subtle);
+  --ink-btn: var(--primary);
+  --ink-btn-hover: var(--primary-hover);
+  --professional-line: var(--border);
+  --professional-tint: var(--surface-elevated);
+  background: var(--background);
   background-image: none;
 }
 [data-theme='dark'] .school-public .auth-experience {
-  border-color: #2b405b;
+  border-color: var(--border);
 }
 [data-theme='dark'] .school-public .auth-presentation {
-  background: #1a3455;
+  background: var(--surface);
 }
 
 @media (max-width: 1180px) {

@@ -13,6 +13,11 @@ import ProgressPage from './pages/student/ProgressPage';
 import HomeworkPage from './pages/student/HomeworkPage';
 import VocabPracticePage from './pages/student/VocabPracticePage';
 import AudioLabPage from './pages/student/AudioLabPage';
+import GrammarRoadmapPage from './pages/student/GrammarRoadmapPage';
+import StudentToolsPage from './pages/student/StudentToolsPage';
+import StudentHistoryPage from './pages/student/StudentHistoryPage';
+import StudentProfilePage from './pages/student/StudentProfilePage';
+import StudentNotificationsPage from './pages/student/StudentNotificationsPage';
 import BillingPage from './pages/student/BillingPage';
 import TeacherDashboardPage from './pages/teacher/TeacherDashboardPage';
 import TeacherAvailabilityPage from './pages/teacher/TeacherAvailabilityPage';
@@ -38,9 +43,14 @@ describe('Honest workspace rendering before application data arrives', () => {
       <LearningPathPage />,
       <ProgressPage />,
       <HomeworkPage />,
-      <VocabPracticePage />,
-      <AudioLabPage />,
-      <BillingPage />,
+      <VocabPracticePage key="vocab" />,
+      <AudioLabPage key="lab" />,
+      <GrammarRoadmapPage key="grammar" />,
+      <StudentToolsPage key="tools" />,
+      <StudentHistoryPage key="history" />,
+      <StudentProfilePage key="profile" />,
+      <StudentNotificationsPage key="notifications" />,
+      <BillingPage key="billing" />,
       <TeacherDashboardPage />,
       <TeacherAvailabilityPage />,
       <TeacherStudentsPage />,
@@ -62,12 +72,16 @@ describe('Honest workspace rendering before application data arrives', () => {
     expect(render(<AppShell forcedRole="admin" />)).toContain('Đang mở không gian của bạn');
     expect(render(<AppShell forcedRole="student" />)).not.toContain('Nguyễn Minh Anh');
   });
-  it('offers clear academic tabs and no predefined progress on the roadmap', () => {
-    const html = render(<LearningPathPage />);
-    expect(html).toContain('Mục tiêu học tập');
-    expect(html).toContain('Kiểm tra năng lực');
-    expect(html).toContain('Lộ trình học');
-    expect(html).not.toContain('Cúp Sao Vàng');
+  it('offers clear course roadmap and academic review tracks with no predefined progress', () => {
+    const courseHtml = render(<LearningPathPage />);
+    expect(courseHtml).toContain('Khóa học &amp; Lộ trình');
+    expect(courseHtml).not.toContain('Cúp Sao Vàng');
+    const reviewHtml = render(<GrammarRoadmapPage />);
+    expect(reviewHtml).toContain('Thẻ từ SRS');
+    expect(reviewHtml).toContain('Ngữ pháp');
+    expect(reviewHtml).toContain('Từ vựng chủ đề');
+    expect(reviewHtml).toContain('Từ vựng CEFR');
+    expect(reviewHtml).not.toContain('Cúp Sao Vàng');
     expect(render(<LearningPathPage />, '/student/path?tab=assessment')).toContain(
       'Bài đánh giá có giáo viên chấm',
     );
