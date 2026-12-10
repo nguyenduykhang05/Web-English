@@ -6,6 +6,7 @@ COPY apps/web/package.json ./apps/web/
 COPY packages/shared/package.json ./packages/shared/
 RUN npm ci
 COPY . .
-RUN npm run build --workspaces --if-present
-EXPOSE 3000
-CMD ["npm", "run", "dev"]
+RUN npm run build
+ENV NODE_ENV=production
+EXPOSE 4000
+CMD ["npm", "--workspace", "apps/api", "run", "start"]

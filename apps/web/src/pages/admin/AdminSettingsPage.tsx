@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { CalendarDays, RefreshCw, Save, SlidersHorizontal, Users } from 'lucide-react';
-import { apiJson, type ApiAuditLogDto } from '@/lib/apiClient';
+import { apiJson, type ApiAuditLogDto, type ApiAiStatusDto } from '@/lib/apiClient';
+import { Badge } from '@/components/ui/Badge';
 import { useUIStore } from '@/stores/useUIStore';
 import { Button } from '@/components/ui/Button';
 import { BankAccountSettings } from '@/components/ui/BankAccountSettings';
@@ -179,6 +180,8 @@ export default function AdminSettingsPage() {
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [aiStatus, setAiStatus] = useState<ApiAiStatusDto | null>(null);
+  const [aiStatusError, setAiStatusError] = useState('');
   const pushToast = useUIStore((state) => state.pushToast);
   const loadSettings = useCallback(async () => {
     setLoading(true);
@@ -219,6 +222,17 @@ export default function AdminSettingsPage() {
   useEffect(() => {
     void loadSettings();
   }, [loadSettings]);
+  useEffect(() => {
+    let active = true;
+    void apiJson<ApiAiStatusDto>('/api/v1/ai/status').then((result) => {
+      if (!active) return;
+      if (result.ok) setAiStatus(result.data);
+      else setAiStatusError(result.message);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
   useEffect(() => {
     if (tab === 'history') void loadLogs();
   }, [tab, loadLogs]);
@@ -324,6 +338,24 @@ export default function AdminSettingsPage() {
                 void save();
               }}
             >
+              <section className="admin-integration-status">
+                <div>
+                  <h2>Trạng thái kết nối AI</h2>
+                  {aiStatus ? (
+                    <p>
+                      {aiStatus.provider} · {aiStatus.model}
+                      {aiStatus.fallbackAvailable ? ' · Có chế độ dự phòng cục bộ' : ''}
+                    </p>
+                  ) : (
+                    <p>{aiStatusError || 'Đang kiểm tra kết nối…'}</p>
+                  )}
+                </div>
+                {aiStatus && (
+                  <Badge tone={aiStatus.configured ? 'completed' : 'neutral'}>
+                    {aiStatus.configured ? 'Đã cấu hình' : 'Chưa kết nối nhà cung cấp'}
+                  </Badge>
+                )}
+              </section>
               <div className="admin-settings-group">
                 <div className="admin-settings-intro">
                   <CalendarDays size={27} strokeWidth={1.4} aria-hidden="true" />
@@ -401,6 +433,30 @@ export default function AdminSettingsPage() {
         {tab === 'bank' && (
           <div className="admin-body">
             <BankAccountSettings />
+            <details className="admin-bank-connection">
+              <summary className="admin-link">Kết nối đối soát ngân hàng tự động</summary>
+              <p className="admin-review-copy">
+                Địa chỉ nhận thông báo giao dịch từ dịch vụ ngân hàng. Nội dung chuyển khoản cần có
+                mã hóa đơn WE-INV-…
+              </p>
+              <dl className="admin-dialog-summary">
+                <div>
+                  <dt>Địa chỉ nhận (POST)</dt>
+                  <dd>
+                    <code>
+                      {typeof window !== 'undefined' ? window.location.origin : ''}
+                      /api/v1/payments/bank-webhook
+                    </code>
+                  </dd>
+                </div>
+                <div>
+                  <dt>Xác thực</dt>
+                  <dd>
+                    <code>x-webhook-secret: &lt;BANK_WEBHOOK_SECRET&gt;</code>
+                  </dd>
+                </div>
+              </dl>
+            </details>
           </div>
         )}
         {tab === 'history' && (

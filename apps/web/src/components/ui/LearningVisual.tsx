@@ -1,10 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import {
   BookOpen,
   ChartNoAxesCombined,
   Headphones,
   Languages,
-  MessageCircle,
   Pause,
   Play,
   CalendarDays,
@@ -70,32 +69,90 @@ export function MotionToggle({ compact = false }: { compact?: boolean }) {
     </button>
   );
 }
-export function LearningVisual({ icon: Icon = BookOpen }: { icon?: LucideIcon }) {
+export function LearningVisual(props: { icon?: LucideIcon; showCaption?: boolean }) {
+  const vi = useUIStore((state) => state.lang === 'vi');
+  const paused = useUIStore((state) => state.motionPaused);
+  const showCaption = props.showCaption ?? true;
+  const frameRef = useRef<HTMLElement>(null);
+  const tiltFrame = useRef(0);
+
+  useEffect(() => {
+    if (!paused) return;
+    const node = frameRef.current;
+    if (!node) return;
+    node.style.transform = '';
+    node.classList.remove('is-tilting');
+  }, [paused]);
+
+  const handleTilt = (event: ReactPointerEvent<HTMLElement>) => {
+    if (event.pointerType !== 'mouse' || paused) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const node = event.currentTarget;
+    const rect = node.getBoundingClientRect();
+    const x = Math.min(Math.max((event.clientX - rect.left) / rect.width, 0), 1);
+    const y = Math.min(Math.max((event.clientY - rect.top) / rect.height, 0), 1);
+    cancelAnimationFrame(tiltFrame.current);
+    tiltFrame.current = requestAnimationFrame(() => {
+      const rotateX = ((0.5 - y) * 8).toFixed(2);
+      const rotateY = ((x - 0.5) * 10).toFixed(2);
+      node.style.transform =
+        'perspective(900px) rotateX(' + rotateX + 'deg) rotateY(' + rotateY + 'deg)';
+      node.style.setProperty('--glare-x', (x * 100).toFixed(1) + '%');
+      node.style.setProperty('--glare-y', (y * 100).toFixed(1) + '%');
+      node.classList.add('is-tilting');
+    });
+  };
+
+  const resetTilt = (event: ReactPointerEvent<HTMLElement>) => {
+    cancelAnimationFrame(tiltFrame.current);
+    event.currentTarget.style.transform = '';
+    event.currentTarget.classList.remove('is-tilting');
+  };
+
   return (
     <div className="hero-visual">
-      <div className="workspace-hero-art hero-visual-stage" aria-hidden="true">
-        <span className="hero-visual-glow" />
-        <div className="hero-image-float">
+      <figure
+        ref={frameRef}
+        className={
+          'workspace-hero-art hero-visual-stage hero-photo-frame' +
+          (showCaption ? '' : ' is-clean')
+        }
+        onPointerMove={handleTilt}
+        onPointerLeave={resetTilt}
+      >
+        <div className="hero-photo-viewport">
           <img
             className="hero-learning-image"
             src="/visuals/english-tutoring.png"
-            width={1536}
-            height={1024}
+            width={1248}
+            height={832}
             loading="eager"
             decoding="async"
-            alt=""
+            alt={
+              vi
+                ? 'Lớp học tiếng Anh trực tuyến 1 kèm 1 cùng giáo viên'
+                : 'Live one-to-one online English lesson with a teacher'
+            }
           />
+          <div className="hero-photo-scrim" aria-hidden="true" />
+          <div className="hero-photo-live" aria-hidden="true">
+            <span className="hero-live-dot" />
+            <span>{vi ? '1 kèm 1 · Trực tiếp' : '1-on-1 · Live'}</span>
+          </div>
+          {showCaption && (
+            <figcaption className="hero-photo-caption">
+              <strong>
+                {vi ? 'Lớp học tiếng Anh 1-1 trực tuyến' : 'Live 1-on-1 English classroom'}
+              </strong>
+              <span>
+                {vi
+                  ? 'Tương tác trực tiếp · Lộ trình cá nhân hóa'
+                  : 'Direct interaction · Personalized roadmap'}
+              </span>
+            </figcaption>
+          )}
         </div>
-        <span className="visual-satellite satellite-book">
-          <Icon size={22} strokeWidth={1.7} />
-        </span>
-        <span className="visual-satellite satellite-chat">
-          <MessageCircle size={20} strokeWidth={1.6} />
-        </span>
-        <span className="visual-satellite satellite-audio">
-          <Headphones size={17} strokeWidth={1.7} />
-        </span>
-      </div>
+      </figure>
       <MotionToggle compact />
     </div>
   );

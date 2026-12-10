@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
 import { ErrorNotice, LoadingSkeleton } from '@/components/ui/States';
 import { useUIStore } from '@/stores/useUIStore';
+import { AdminEnrollmentTeachersPanel } from '@/components/admin/AdminEnrollmentTeachersPanel';
 import {
   AdminPage,
   AdminMetrics,
@@ -29,7 +30,7 @@ interface RefundPreview {
   canRefund: boolean;
   blocker?: string | null;
 }
-type Tab = 'review' | 'waiting' | 'history' | 'all';
+type Tab = 'review' | 'waiting' | 'history' | 'all' | 'teachers';
 const hasProof = (invoice: ApiInvoiceDto) =>
   Boolean(invoice.payment?.paymentMeta?.proofSubmittedAt);
 const needsReview = (invoice: ApiInvoiceDto) => invoice.status === 'unpaid' && hasProof(invoice);
@@ -47,7 +48,7 @@ const statusLabel = (invoice: ApiInvoiceDto) =>
 export default function AdminEnrollmentsPage() {
   const [params, setParams] = useSearchParams();
   const tab = (
-    ['review', 'waiting', 'history', 'all'].includes(params.get('tab') ?? '')
+    ['review', 'waiting', 'history', 'all', 'teachers'].includes(params.get('tab') ?? '')
       ? params.get('tab')
       : 'review'
   ) as Tab;
@@ -252,94 +253,102 @@ export default function AdminEnrollmentsPage() {
             { value: 'waiting', label: 'Chờ thanh toán' },
             { value: 'history', label: 'Lịch sử xử lý' },
             { value: 'all', label: 'Tất cả' },
+            { value: 'teachers', label: 'Giáo viên phụ trách' },
           ]}
         />
-        <div className="admin-toolbar">
-          <AdminSearch
-            value={query}
-            onChange={setQuery}
-            label="Tìm hóa đơn"
-            placeholder="Mã hóa đơn, tên học viên, email hoặc gói học…"
-          />
-        </div>
-        {loading ? (
-          <div className="admin-body">
-            <LoadingSkeleton rows={4} />
-          </div>
-        ) : !filtered.length ? (
-          <AdminEmpty
-            title={query ? 'Không tìm thấy hóa đơn phù hợp' : 'Không có hóa đơn trong mục này'}
-            description="Hóa đơn được tạo khi học viên đăng ký gói. Chứng từ đã gửi được chuyển vào mục cần đối soát."
-          />
+        {tab === 'teachers' ? (
+          <AdminEnrollmentTeachersPanel />
         ) : (
-          <div className="admin-table-scroll">
-            <table className="admin-table">
-              <thead>
-                <tr>
-                  <th>Hóa đơn / Học viên</th>
-                  <th>Gói đăng ký</th>
-                  <th>Số tiền</th>
-                  <th>Trạng thái</th>
-                  <th className="admin-row-actions">Thao tác</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.slice((page - 1) * 15, page * 15).map((row) => (
-                  <tr key={row.id}>
-                    <td>
-                      <strong className="admin-invoice-code">
-                        <ReceiptText size={15} aria-hidden="true" />
-                        {row.invoiceCode}
-                      </strong>
-                      <small>
-                        {row.studentName || 'Chưa có tên học viên'}
-                        <br />
-                        {row.studentEmail}
-                      </small>
-                    </td>
-                    <td>
-                      <strong>{row.packageName || 'Gói học'}</strong>
-                      <small>
-                        {row.sessionsCount ?? '—'} buổi · {row.teacherName || 'Chưa ghép giáo viên'}
-                      </small>
-                    </td>
-                    <td className="admin-number">{formatVND(row.totalVnd)}</td>
-                    <td>
-                      <Badge
-                        tone={
-                          row.status === 'paid'
-                            ? 'completed'
-                            : needsReview(row)
-                              ? 'proposed'
-                              : 'neutral'
-                        }
-                      >
-                        {statusLabel(row)}
-                      </Badge>
-                      <small>{adminDate(row.paidAt || row.createdAt, false)}</small>
-                    </td>
-                    <td className="admin-row-actions">
-                      <Button
-                        variant={needsReview(row) ? 'primary' : 'secondary'}
-                        size="sm"
-                        onClick={() => void open(row, needsReview(row) ? 'confirm' : 'details')}
-                      >
-                        {needsReview(row) ? 'Đối soát' : 'Chi tiết'}
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <>
+            <div className="admin-toolbar">
+              <AdminSearch
+                value={query}
+                onChange={setQuery}
+                label="Tìm hóa đơn"
+                placeholder="Mã hóa đơn, tên học viên, email hoặc gói học…"
+              />
+            </div>
+            {loading ? (
+              <div className="admin-body">
+                <LoadingSkeleton rows={4} />
+              </div>
+            ) : !filtered.length ? (
+              <AdminEmpty
+                title={query ? 'Không tìm thấy hóa đơn phù hợp' : 'Không có hóa đơn trong mục này'}
+                description="Hóa đơn được tạo khi học viên đăng ký gói. Chứng từ đã gửi được chuyển vào mục cần đối soát."
+              />
+            ) : (
+              <div className="admin-table-scroll">
+                <table className="admin-table">
+                  <thead>
+                    <tr>
+                      <th>Hóa đơn / Học viên</th>
+                      <th>Gói đăng ký</th>
+                      <th>Số tiền</th>
+                      <th>Trạng thái</th>
+                      <th className="admin-row-actions">Thao tác</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filtered.slice((page - 1) * 15, page * 15).map((row) => (
+                      <tr key={row.id}>
+                        <td>
+                          <strong className="admin-invoice-code">
+                            <ReceiptText size={15} aria-hidden="true" />
+                            {row.invoiceCode}
+                          </strong>
+                          <small>
+                            {row.studentName || 'Chưa có tên học viên'}
+                            <br />
+                            {row.studentEmail}
+                          </small>
+                        </td>
+                        <td>
+                          <strong>{row.packageName || 'Gói học'}</strong>
+                          <small>
+                            {row.sessionsCount ?? '—'} buổi ·{' '}
+                            {row.teacherName || 'Chưa ghép giáo viên'}
+                          </small>
+                        </td>
+                        <td className="admin-number">{formatVND(row.totalVnd)}</td>
+                        <td>
+                          <Badge
+                            tone={
+                              row.status === 'paid'
+                                ? 'completed'
+                                : needsReview(row)
+                                  ? 'proposed'
+                                  : 'neutral'
+                            }
+                          >
+                            {statusLabel(row)}
+                          </Badge>
+                          <small>{adminDate(row.paidAt || row.createdAt, false)}</small>
+                        </td>
+                        <td className="admin-row-actions">
+                          <Button
+                            variant={needsReview(row) ? 'primary' : 'secondary'}
+                            size="sm"
+                            onClick={() => void open(row, needsReview(row) ? 'confirm' : 'details')}
+                          >
+                            {needsReview(row) ? 'Đối soát' : 'Chi tiết'}
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <AdminPager
+              page={page}
+              total={filtered.length}
+              limit={15}
+              onChange={setPage}
+              disabled={loading}
+            />
+          </>
         )}
-        <AdminPager
-          page={page}
-          total={filtered.length}
-          limit={15}
-          onChange={setPage}
-          disabled={loading}
-        />
       </AdminSection>
       <Modal
         open={Boolean(selected)}

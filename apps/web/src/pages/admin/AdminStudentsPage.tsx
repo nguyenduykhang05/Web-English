@@ -63,6 +63,8 @@ export default function AdminStudentsPage() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [selected, setSelected] = useState<StudentItem | null>(null);
+  const [guardianLink, setGuardianLink] = useState('');
+  const [creatingGuardianLink, setCreatingGuardianLink] = useState(false);
   const [nextStatus, setNextStatus] = useState('');
   const pushToast = useUIStore((state) => state.pushToast);
   const load = useCallback(async () => {
@@ -127,6 +129,29 @@ export default function AdminStudentsPage() {
       pushToast({ tone: 'success', title: 'Đã cập nhật trạng thái hồ sơ' });
       await load();
     } else pushToast({ tone: 'danger', title: 'Chưa cập nhật được', description: result.message });
+  };
+  const createGuardianLink = async () => {
+    if (!selected || creatingGuardianLink) return;
+    setCreatingGuardianLink(true);
+    const result = await apiJson<{ token: string; shareUrl: string }>(
+      '/api/v1/students/' + selected.userId + '/guardian-link',
+      {
+        method: 'POST',
+        body: JSON.stringify({}),
+      },
+    );
+    setCreatingGuardianLink(false);
+    if (!result.ok) {
+      pushToast({
+        tone: 'danger',
+        title: 'Chưa tạo được liên kết báo cáo',
+        description: result.message,
+      });
+      return;
+    }
+    setGuardianLink(
+      new URL('/parent/' + encodeURIComponent(result.data.token), window.location.origin).href,
+    );
   };
   return (
     <AdminPage
@@ -287,6 +312,7 @@ export default function AdminStudentsPage() {
                         size="sm"
                         onClick={() => {
                           setSelected(item);
+                          setGuardianLink('');
                           setNextStatus(item.lifecycleStatus);
                         }}
                       >
@@ -380,6 +406,45 @@ export default function AdminStudentsPage() {
                 </p>
               </section>
             )}
+            <section className="admin-form">
+              <h3>Báo cáo dành cho phụ huynh</h3>
+              <Button
+                variant="secondary"
+                disabled={creatingGuardianLink}
+                onClick={() => void createGuardianLink()}
+              >
+                {creatingGuardianLink ? 'Đang tạo…' : 'Tạo liên kết báo cáo phụ huynh'}
+              </Button>
+              {guardianLink && (
+                <div className="admin-form">
+                  <label>
+                    Liên kết báo cáo
+                    <input
+                      readOnly
+                      value={guardianLink}
+                      onFocus={(event) => event.target.select()}
+                    />
+                  </label>
+                  <Button
+                    variant="secondary"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(guardianLink);
+                        pushToast({ tone: 'success', title: 'Đã sao chép liên kết báo cáo' });
+                      } catch {
+                        pushToast({
+                          tone: 'danger',
+                          title: 'Chưa sao chép được',
+                          description: 'Bạn có thể chọn và sao chép liên kết trong ô bên trên.',
+                        });
+                      }
+                    }}
+                  >
+                    Sao chép liên kết
+                  </Button>
+                </div>
+              )}
+            </section>
             <label>
               Trạng thái hồ sơ
               <select value={nextStatus} onChange={(e) => setNextStatus(e.target.value)}>

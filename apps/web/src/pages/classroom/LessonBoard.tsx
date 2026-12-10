@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Volume2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Volume2 } from 'lucide-react';
+
 export function LessonBoard({
   words,
   onRead,
@@ -10,70 +11,90 @@ export function LessonBoard({
   const [index, setIndex] = useState(0);
   const [message, setMessage] = useState('');
   const word = words[Math.min(index, Math.max(0, words.length - 1))];
+
   useEffect(
     () => () => {
       window.speechSynthesis?.cancel();
     },
     [],
   );
+
   const listen = () => {
     if (!word || !window.speechSynthesis) return;
     window.speechSynthesis.cancel();
     const speech = new SpeechSynthesisUtterance(word.term);
     speech.lang = 'en-US';
-    speech.rate = 0.8;
+    speech.rate = 0.85;
     window.speechSynthesis.speak(speech);
   };
-  if (!word)
-    return (
-      <section className="workspace-empty" aria-label="Bài học từ vựng">
-        <h2>Chưa có từ vựng trong buổi học</h2>
-        <p>Giáo viên có thể thêm từ và nội dung cần sửa trong phần ghi chú buổi học.</p>
-      </section>
-    );
+
+  if (!word) {
+    return null;
+  }
+
   return (
-    <section className="workspace-panel" aria-label="Bài học từ vựng">
-      <p>
-        Từ {Math.min(index + 1, words.length)} / {words.length}
-      </p>
-      <h2 className="text-3xl font-bold my-5">{word.term}</h2>
-      <p>{word.correction}</p>
-      <button type="button" className="workspace-button my-4" onClick={listen}>
-        <Volume2 size={18} />
-        Nghe phát âm
-      </button>
-      <div className="flex flex-wrap gap-3">
+    <section className="cr-lesson-card" aria-label="Bài học từ vựng">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11px] font-mono text-[var(--text-muted)]">
+          Từ {Math.min(index + 1, words.length)} / {words.length}
+        </span>
+        <button type="button" className="cr-lesson-nav" onClick={listen}>
+          <Volume2 className="h-3.5 w-3.5 text-[var(--accent-text)]" aria-hidden="true" />
+          <span>Nghe phát âm</span>
+        </button>
+      </div>
+
+      <div>
+        <h3 className="text-lg font-semibold text-[var(--text-primary)] tracking-tight break-words">
+          {word.term}
+        </h3>
+        <p className="text-xs text-[var(--accent-text)] mt-0.5 leading-relaxed">
+          {word.correction}
+        </p>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-1.5 pt-2 border-t border-[var(--border)]">
         <button
           type="button"
+          className="cr-lesson-nav"
           disabled={index === 0}
           onClick={() => {
             setIndex(index - 1);
             setMessage('');
           }}
         >
-          Từ trước
+          <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Từ trước</span>
         </button>
         <button
           type="button"
+          className="cr-lesson-nav cr-lesson-nav--primary"
           onClick={() => {
             onRead();
             setMessage('Đã luyện từ này trong buổi học.');
           }}
         >
-          Đã luyện từ này
+          <span>Đã luyện từ này</span>
         </button>
         <button
           type="button"
+          className="cr-lesson-nav"
           disabled={index >= words.length - 1}
           onClick={() => {
             setIndex(index + 1);
             setMessage('');
           }}
         >
-          Từ tiếp theo
+          <span>Tiếp</span>
+          <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
       </div>
-      {message && <p role="status">{message}</p>}
+
+      {message && (
+        <p role="status" className="text-[11px] text-[var(--success)] font-medium">
+          {message}
+        </p>
+      )}
     </section>
   );
 }

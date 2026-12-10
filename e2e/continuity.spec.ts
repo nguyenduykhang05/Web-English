@@ -46,9 +46,12 @@ test('teacher builds an objective quiz and student receives the automatic grade'
       .filter({ has: student.getByRole('heading', { name: 'Ngữ pháp: giới thiệu nghề nghiệp' }) })
       .last();
     await card.getByRole('button', { name: 'Làm bài', exact: true }).click();
+    await expect(student).toHaveURL(/\/homework\//);
+    await student.getByRole('button', { name: 'Bắt đầu làm bài', exact: true }).click();
     await student.getByRole('radio', { name: 'is', exact: true }).check();
-    await student.getByRole('button', { name: 'Gửi bài cho giáo viên', exact: true }).click();
-    await expect(student.getByText('100/100', { exact: true }).first()).toBeVisible();
+    await student.getByRole('button', { name: 'Nộp bài', exact: true }).click();
+    await student.getByRole('button', { name: 'Xác nhận nộp bài', exact: true }).click();
+    await expect(student.getByText(/100\/100/).first()).toBeVisible();
   } finally {
     await tc.close();
     await sc.close();

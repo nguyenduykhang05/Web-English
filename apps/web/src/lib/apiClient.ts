@@ -46,6 +46,16 @@ export interface ApiPackageDto {
   isActive: boolean;
 }
 
+export interface ApiCourseSyllabusUnitDto {
+  unitNumber: number;
+  title: string;
+  skillFocus?:
+    'listening' | 'speaking' | 'reading' | 'writing' | 'vocabulary' | 'grammar' | 'pronunciation';
+  summary?: string;
+  materialUrl?: string;
+  homeworkHint?: string;
+}
+
 export interface ApiCourseDto {
   id?: string;
   _id?: string;
@@ -57,6 +67,7 @@ export interface ApiCourseDto {
   goalType: GoalType;
   targetCefrRange?: string[];
   syllabusOutline?: string[];
+  syllabusUnits?: ApiCourseSyllabusUnitDto[];
   isPublished: boolean;
   packages: ApiPackageDto[];
 }
@@ -189,8 +200,7 @@ export function setStoredAuthUser(user: StoredAuthUser | null): void {
 export function getStoredAuthUser(): StoredAuthUser | null {
   if (typeof window === 'undefined') return null;
   const raw =
-    window.sessionStorage?.getItem('we-auth-user') ||
-    window.localStorage?.getItem('we-auth-user');
+    window.sessionStorage?.getItem('we-auth-user') || window.localStorage?.getItem('we-auth-user');
   if (raw) {
     try {
       return JSON.parse(raw) as StoredAuthUser;
@@ -292,9 +302,15 @@ async function ensureRoleSession(role: 'admin' | 'teacher' | 'student'): Promise
   }
   return null;
 }
-export async function ensureAdminSession() { return ensureRoleSession('admin'); }
-export async function ensureTeacherSession() { return ensureRoleSession('teacher'); }
-export async function ensureStudentSession() { return ensureRoleSession('student'); }
+export async function ensureAdminSession() {
+  return ensureRoleSession('admin');
+}
+export async function ensureTeacherSession() {
+  return ensureRoleSession('teacher');
+}
+export async function ensureStudentSession() {
+  return ensureRoleSession('student');
+}
 
 export async function ensureSessionAccessToken(
   expectedRole?: 'student' | 'teacher' | 'admin',
@@ -455,11 +471,7 @@ export async function apiJson<T>(
       credentials: 'include',
     });
 
-    if (
-      res.status === 401 &&
-      !path.includes('/auth/login') &&
-      !path.includes('/auth/refresh')
-    ) {
+    if (res.status === 401 && !path.includes('/auth/login') && !path.includes('/auth/refresh')) {
       const refreshedToken = await refreshSessionAccessToken();
       if (refreshedToken) {
         headers.set('Authorization', `Bearer ${refreshedToken}`);
@@ -505,17 +517,17 @@ export function mapApiInvoiceToRecord(
     sessionsCount: inv.sessionsCount ?? 0,
     amountVnd: inv.totalVnd,
     status:
-      inv.status === 'paid'
-        ? 'paid'
-        : hasProof
-          ? 'pending_verification'
-          : 'awaiting_transfer',
+      inv.status === 'paid' ? 'paid' : hasProof ? 'pending_verification' : 'awaiting_transfer',
     invoiceRawStatus: inv.status,
     enrollmentId: inv.enrollmentId,
     enrollmentStatus: inv.enrollmentStatus,
     teacherName: inv.teacherName,
     paymentHoldExpiresAt: inv.paymentHoldExpiresAt,
-    createdAtLabel: inv.paidAt ? inv.paidAt.slice(0, 10) : inv.status === 'void' ? 'Đã huỷ' : 'Chờ đối soát',
+    createdAtLabel: inv.paidAt
+      ? inv.paidAt.slice(0, 10)
+      : inv.status === 'void'
+        ? 'Đã huỷ'
+        : 'Chờ đối soát',
     bankInfo: {
       bankName: meta?.bankName || 'Chưa cấu hình ngân hàng',
       accountNumber: meta?.accountNumber || '',
@@ -581,6 +593,7 @@ export interface ApiBookedSlotDto extends ApiSlotDto {
 export interface ApiEnrollmentDto {
   id: string;
   studentId: string;
+  studentName?: string;
   teacherId?: string;
   teacherName?: string;
   courseId: string;
@@ -615,6 +628,14 @@ export interface ApiChatMsgDto {
   sentAt: string;
 }
 
+export interface ApiSessionMaterialDto {
+  id: string;
+  title: string;
+  url: string;
+  kind: 'slide' | 'pdf' | 'audio' | 'link';
+  addedAt?: string;
+}
+
 export interface ApiSessionDto {
   learningGoals?: { code: string; label: string }[];
   id: string;
@@ -641,6 +662,9 @@ export interface ApiSessionDto {
   meetingProvider: 'jitsi' | 'manual_link';
   roomCode: string;
   joinUrl: string;
+  recordingUrl?: string;
+  recordingNote?: string;
+  materials?: ApiSessionMaterialDto[];
   sharedNotes: string;
   quickNotes: ApiQuickNoteDto[];
   chatMessages?: ApiChatMsgDto[];
@@ -711,6 +735,24 @@ export interface ApiPayrollDto {
   }[];
 }
 
+export interface ApiPersonalizedPlanDto {
+  weakestSkills: string[];
+  dailyTasks: {
+    id: string;
+    kind: 'grammar' | 'vocab' | 'audio';
+    title: string;
+    reason: string;
+    href: string;
+  }[];
+  paceForecast: {
+    paceStatus: string;
+    estimatedRemainingSessions: number;
+    sessionsPerWeek: number;
+    projectedDateIso: string | null;
+    gainPerLesson: number | null;
+  } | null;
+}
+
 export interface ApiStudentDashboardDto {
   remainingSessions: number;
   currentCefr: string | null;
@@ -722,6 +764,7 @@ export interface ApiStudentDashboardDto {
   };
   measuredSkills?: string[];
   skillScores?: SkillRatings;
+  personalizedPlan?: ApiPersonalizedPlanDto;
   upcomingSessions: {
     id: string;
     title: string;
@@ -805,10 +848,144 @@ export interface ApiAdminDashboardDto {
     pendingPaymentProofCount?: number;
     todaySessionsCount?: number;
   };
+  analytics?: {
+    trialConversionRate: number | null;
+    renewalRate: number | null;
+    activeRetentionRate: number | null;
+    teacherQualityRanking: {
+      teacherId: string;
+      teacherName: string;
+      completedSessions: number;
+      ratingAvg: number | null;
+      onTimeReportRate: number | null;
+      noShowCount: number;
+    }[];
+  };
   weeklyThroughput: { week: string; sessions: number }[];
   alerts: ApiQualityAlertDto[];
-  todaySessions?: { id: string; title: string; startAt: string; endAt: string; status: string; studentName?: string; teacherName?: string }[];
+  todaySessions?: {
+    id: string;
+    title: string;
+    startAt: string;
+    endAt: string;
+    status: string;
+    studentName?: string;
+    teacherName?: string;
+  }[];
   capturedAt?: string;
+}
+
+export interface ApiProgressDigestDto {
+  studentId: string;
+  studentName: string;
+  periodDays: number;
+  generatedAt: string;
+  currentCefr: string | null;
+  targetCefr: string | null;
+  paceStatus: string | null;
+  hasGuardianEmail: boolean;
+  attendance: {
+    completed: number;
+    missed: number;
+    upcoming: number;
+    totalStudyMinutes: number;
+  };
+  homework: {
+    total: number;
+    completed: number;
+    completionRate: number;
+  };
+  vocabMasteredCount: number;
+  skillGrowth: {
+    skill: string;
+    startScore: number;
+    endScore: number;
+    delta: number;
+  }[];
+  weaknesses: string[];
+  highlights: {
+    sessionId: string;
+    summary: string;
+    strengths: string[];
+    weaknesses: string[];
+    nextFocus?: string;
+    submittedAt: string;
+  }[];
+}
+
+export interface ApiParentReportDto {
+  studentName: string;
+  timezone: string;
+  guardianName?: string;
+  currentCefr: string | null;
+  targetCefr: string | null;
+  goal?: {
+    goalType?: string;
+    targetScore?: string;
+    deadline?: string;
+    description?: string;
+  };
+  paceStatus: string | null;
+  measuredSkills: string[];
+  skillScores: Record<string, number>;
+  weaknesses: string[];
+  attendance: {
+    completed: number;
+    missed: number;
+    scheduled: number;
+    totalStudyMinutes: number;
+  };
+  upcomingSessions: {
+    id: string;
+    title: string;
+    teacherName: string;
+    startAt: string;
+    endAt: string;
+    durationMinutes: number;
+    status: string;
+  }[];
+  enrollments: {
+    id: string;
+    courseTitle: string;
+    packageName: string;
+    teacherName?: string;
+    status: string;
+    purchasedSessions: number;
+    remainingSessions: number;
+    expiresAt?: string;
+  }[];
+  recentReports: {
+    id: string;
+    sessionId: string;
+    teacherName: string;
+    summary: string;
+    strengths: string[];
+    weaknesses: string[];
+    nextFocus?: string;
+    homeworkSuggestion?: string;
+    submittedAt: string;
+  }[];
+}
+
+export interface ApiAiStatusDto {
+  configured: boolean;
+  provider: string;
+  model: string;
+  fallbackAvailable: boolean;
+  strictMode: boolean;
+}
+
+export interface ApiInstantDiagnosticDto {
+  autoScorePercent: number;
+  correctCount: number;
+  totalQuestions: number;
+  estimatedCefr: string;
+  estimatedBand: number;
+  strengths: string[];
+  weaknesses: string[];
+  recommendedTrack: string;
+  recommendedSessions: number;
+  aiNote: string;
 }
 
 export interface ApiMilestoneDto {
@@ -816,7 +993,8 @@ export interface ApiMilestoneDto {
   title: string;
   description: string;
   cefrTarget: CefrLevel;
-  skillFocus: 'listening' | 'speaking' | 'reading' | 'writing' | 'vocabulary' | 'grammar' | 'pronunciation';
+  skillFocus:
+    'listening' | 'speaking' | 'reading' | 'writing' | 'vocabulary' | 'grammar' | 'pronunciation';
   plannedSessions: number;
   completedSessions: number;
   status: 'pending' | 'in_progress' | 'completed' | 'proposed' | 'rejected';
@@ -856,15 +1034,50 @@ export interface ApiLearningPathDto {
   monitoring?: ApiLearningMonitoringDto;
 }
 export interface ApiLearningMonitoringDto {
-  currentCefr: string | null; targetCefr: string | null; levelSource: string; warnings: string[];
-  missingReportCount: number; scheduleRisk: boolean;
-  estimate: { sessions: number; cefrGap: number; unmeasuredSkills: string[]; measuredSkills: string[];
-    gainPerLesson: number | null; evidenceCount: number; confidence: string; forecastSessions?: number | null; basis?: string } | null;
-  stages: { id: string; title: string; status: string; skill: string; observedSessions: number; scoredSessions: number;
-    averageRecentScore: number | null; ready: boolean; blockers: string[] }[];
-  progress: { attendedSessions: number; plannedSessions: number; completedStages: number; approvedStages: number; remainingSessions: number };
+  currentCefr: string | null;
+  targetCefr: string | null;
+  levelSource: string;
+  warnings: string[];
+  missingReportCount: number;
+  scheduleRisk: boolean;
+  estimate: {
+    sessions: number;
+    cefrGap: number;
+    unmeasuredSkills: string[];
+    measuredSkills: string[];
+    gainPerLesson: number | null;
+    evidenceCount: number;
+    confidence: string;
+    forecastSessions?: number | null;
+    basis?: string;
+  } | null;
+  stages: {
+    id: string;
+    title: string;
+    status: string;
+    skill: string;
+    observedSessions: number;
+    scoredSessions: number;
+    averageRecentScore: number | null;
+    ready: boolean;
+    blockers: string[];
+  }[];
+  progress: {
+    attendedSessions: number;
+    plannedSessions: number;
+    completedStages: number;
+    approvedStages: number;
+    remainingSessions: number;
+  };
   policy: { masteryThreshold: number; minEvidenceForCompletion: number };
-  evidence: { id: string; type: string; date: string; ratings: Record<string, number>; level?: string; eligible: boolean }[];
+  evidence: {
+    id: string;
+    type: string;
+    date: string;
+    ratings: Record<string, number>;
+    level?: string;
+    eligible: boolean;
+  }[];
 }
 
 export interface ApiLessonDto {
@@ -873,7 +1086,8 @@ export interface ApiLessonDto {
   title: string;
   description: string;
   cefrLevel: string;
-  skillFocus: 'listening' | 'speaking' | 'reading' | 'writing' | 'vocabulary' | 'grammar' | 'pronunciation';
+  skillFocus:
+    'listening' | 'speaking' | 'reading' | 'writing' | 'vocabulary' | 'grammar' | 'pronunciation';
   sourceName?: string;
   sourceUrl?: string;
 }
@@ -884,7 +1098,9 @@ export interface ApiHomeworkDto {
   practiceMediaId?: string;
   title: string;
   homeworkType: string;
-  skillFocus: 'listening' | 'speaking' | 'reading' | 'writing' | 'vocabulary' | 'grammar' | 'pronunciation';
+  skillFocus:
+    'listening' | 'speaking' | 'reading' | 'writing' | 'vocabulary' | 'grammar' | 'pronunciation';
+  durationMinutes?: number;
   prompt: string;
   status: 'assigned' | 'submitted' | 'graded' | 'overdue';
   submittedNote?: string;
@@ -900,6 +1116,11 @@ export interface ApiHomeworkDto {
     prompt: string;
     options?: string[];
     correctAnswer?: string;
+    maxPoints?: number;
+    partNumber?: number;
+    partTitle?: string;
+    passage?: string;
+    wordBank?: string[];
   }[];
 }
 
@@ -975,9 +1196,13 @@ export interface ApiCourseExamDto {
 export async function downloadCourseResult(examId: string): Promise<boolean> {
   try {
     const token = getAccessToken();
-    const response = await fetch(`/api/v1/learning-paths/final-exams/${encodeURIComponent(examId)}/result.csv`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : undefined, credentials: 'include',
-    });
+    const response = await fetch(
+      `/api/v1/learning-paths/final-exams/${encodeURIComponent(examId)}/result.csv`,
+      {
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        credentials: 'include',
+      },
+    );
     if (!response.ok) return false;
     const url = URL.createObjectURL(await response.blob());
     const anchor = document.createElement('a');
@@ -988,7 +1213,9 @@ export async function downloadCourseResult(examId: string): Promise<boolean> {
     anchor.remove();
     URL.revokeObjectURL(url);
     return true;
-  } catch { return false; }
+  } catch {
+    return false;
+  }
 }
 
 export interface ApiAuditLogDto {

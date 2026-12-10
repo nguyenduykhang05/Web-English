@@ -353,6 +353,59 @@ export default function AdminDashboardPage() {
           </Badge>
         }
       >
+        {data?.analytics && (
+          <div className="admin-operating-analytics">
+            <dl>
+              {[
+                ['Chuyển đổi học thử', data.analytics.trialConversionRate],
+                ['Tỷ lệ gia hạn gói', data.analytics.renewalRate],
+                ['Duy trì học 30 ngày', data.analytics.activeRetentionRate],
+              ].map(([label, value]) => (
+                <div key={String(label)}>
+                  <dt>{label}</dt>
+                  <dd>{value == null ? 'Chưa đủ dữ liệu' : value + '%'}</dd>
+                </div>
+              ))}
+            </dl>
+            {!!data.analytics.teacherQualityRanking.length && (
+              <details>
+                <summary className="admin-link">Chỉ số giảng dạy theo giáo viên</summary>
+                <div className="admin-table-scroll">
+                  <table className="admin-table">
+                    <thead>
+                      <tr>
+                        <th>Giáo viên</th>
+                        <th>Buổi hoàn thành</th>
+                        <th>Báo cáo đúng hạn</th>
+                        <th>Phản hồi</th>
+                        <th>Buổi vắng</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.analytics.teacherQualityRanking.map((teacher) => (
+                        <tr key={teacher.teacherId}>
+                          <td>{teacher.teacherName}</td>
+                          <td>{teacher.completedSessions}</td>
+                          <td>
+                            {teacher.onTimeReportRate == null
+                              ? 'Chưa đủ dữ liệu'
+                              : teacher.onTimeReportRate + '%'}
+                          </td>
+                          <td>
+                            {teacher.ratingAvg == null
+                              ? 'Chưa có đánh giá'
+                              : teacher.ratingAvg.toFixed(1) + '/5'}
+                          </td>
+                          <td>{teacher.noShowCount}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </details>
+            )}
+          </div>
+        )}
         {!data ? (
           <div className="admin-body">
             <LoadingSkeleton rows={2} />

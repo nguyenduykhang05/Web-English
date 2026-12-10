@@ -468,20 +468,20 @@
 .workspace-shell .dashboard-editorial .hero-visual {
   position: relative;
   z-index: 1;
-  flex: 0 0 236px;
-  width: 236px;
-  max-width: 236px;
+  flex: 0 0 304px;
+  width: 304px;
+  max-width: 304px;
   padding: 0;
 }
 
-.workspace-shell .hero-visual-glow,
-.workspace-shell .visual-satellite {
-  display: none;
+.workspace-shell .hero-photo-frame {
+  border-radius: 12px;
+  border: 1px solid var(--accent-border);
 }
 
 .workspace-shell .hero-learning-image {
-  border-radius: 10px;
-  border: 1px solid var(--border);
+  border: 0;
+  border-radius: 0;
   box-shadow: none;
 }
 

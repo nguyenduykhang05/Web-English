@@ -48,6 +48,8 @@ const AdminSettingsPage = lazy(() => import('./pages/admin/AdminSettingsPage'));
 
 const ClassroomPage = lazy(() => import('./pages/classroom/ClassroomPage'));
 const PlacementExamRoomPage = lazy(() => import('./pages/student/PlacementExamRoomPage'));
+const HomeworkRoomPage = lazy(() => import('./pages/student/HomeworkRoomPage'));
+const ParentReportPage = lazy(() => import('./pages/public/ParentReportPage'));
 
 function PageFallback() {
   return (
@@ -172,6 +174,12 @@ export default function App() {
 
           {/* Standalone Secure Exam Room (Anti-Screenshot) */}
           <Route path="/placement/exam/:testId" element={<PlacementExamRoomPage />} />
+
+          {/* Standalone Full-Page Homework Room */}
+          <Route path="/homework/:homeworkId" element={<HomeworkRoomPage />} />
+
+          {/* Read-only Parent / Guardian Progress Portal */}
+          <Route path="/parent/:token" element={<ParentReportPage />} />
 
           {/* Fallback */}
           <Route element={<PublicLayout />}>

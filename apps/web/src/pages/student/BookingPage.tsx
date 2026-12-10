@@ -24,6 +24,7 @@ import {
   type ApiLedgerResponse,
   type ApiMatchedTeacherDto,
   type ApiSessionDto,
+  type ApiSessionMaterialDto,
   type ApiSlotDto,
   type ApiTeacherDto,
   type SessionRoomWindowState,
@@ -75,6 +76,9 @@ interface ScheduledSessionView {
   roomCode?: string;
   teacherJoinedAt?: string;
   studentJoinedAt?: string;
+  recordingUrl?: string;
+  recordingNote?: string;
+  materials?: ApiSessionMaterialDto[];
   roomState?: SessionRoomWindowState;
 }
 
@@ -132,10 +136,7 @@ function PeriodIcon({ period }: { period: DayPeriod }) {
   return (
     <span className="tt-period-icon" aria-hidden="true">
       <svg viewBox="0 0 24 24" width="22" height="22" fill="none">
-        <path
-          d="M16.8 14.9A6.6 6.6 0 0 1 9.1 7.2a6.6 6.6 0 1 0 7.7 7.7Z"
-          fill="#818cf8"
-        />
+        <path d="M16.8 14.9A6.6 6.6 0 0 1 9.1 7.2a6.6 6.6 0 1 0 7.7 7.7Z" fill="#818cf8" />
         <circle className="tt-star-twinkle" cx="18" cy="6" r="1.6" fill="#fde047" />
       </svg>
     </span>
@@ -250,6 +251,12 @@ export default function BookingPage() {
   // Modal 5: History drawer/modal
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyTab, setHistoryTab] = useState<'completed' | 'cancelled'>('completed');
+  const [matchReasonBusy, setMatchReasonBusy] = useState(false);
+  const [matchReason, setMatchReason] = useState<{
+    teacherId: string;
+    summary: string;
+    highlights: string[];
+  } | null>(null);
 
   const [nowMs, setNowMs] = useState(() => Date.now());
 
@@ -294,8 +301,8 @@ export default function BookingPage() {
       return null;
     }
 
-    const [teachersRes, matchedRes, enrRes, ledgerRes, sesRes, pathRes, reqRes] =
-      await Promise.all([
+    const [teachersRes, matchedRes, enrRes, ledgerRes, sesRes, pathRes, reqRes] = await Promise.all(
+      [
         apiJson<{ items: ApiTeacherDto[] }>('/api/v1/teachers'),
         apiJson<ApiMatchedTeacherDto[]>('/api/v1/enrollments/match-teachers'),
         apiJson<ApiEnrollmentDto[]>('/api/v1/enrollments'),
@@ -303,7 +310,8 @@ export default function BookingPage() {
         apiJson<{ items: ApiSessionDto[] }>('/api/v1/sessions?limit=100'),
         apiJson<ApiLearningPathDto | null>('/api/v1/learning-paths/me'),
         apiJson<PendingLessonRequest[]>('/api/v1/lesson-requests'),
-      ]);
+      ],
+    );
 
     const tz = getStoredAuthUser()?.timezone ?? 'Asia/Ho_Chi_Minh';
     const matchMap = new Map(
@@ -362,6 +370,9 @@ export default function BookingPage() {
           roomCode: s.roomCode,
           teacherJoinedAt: s.teacherJoinedAt,
           studentJoinedAt: s.studentJoinedAt,
+          recordingUrl: s.recordingUrl,
+          recordingNote: s.recordingNote,
+          materials: s.materials,
         };
       });
 
@@ -524,13 +535,13 @@ export default function BookingPage() {
 
   const assignedTeacher = useMemo(() => {
     const tid = activeEnrollment?.teacherId ?? exhaustedEnrollment?.teacherId;
-    return tid ? teachers.find((t) => t.id === tid) ?? null : null;
+    return tid ? (teachers.find((t) => t.id === tid) ?? null) : null;
   }, [activeEnrollment?.teacherId, exhaustedEnrollment?.teacherId, teachers]);
 
   const activeTeacher =
     (mode === 'active_package' || mode === 'fully_scheduled') && assignedTeacher
       ? assignedTeacher
-      : teachers.find((t) => t.id === selectedTeacherId) ?? teachers[0] ?? null;
+      : (teachers.find((t) => t.id === selectedTeacherId) ?? teachers[0] ?? null);
 
   useEffect(() => {
     if (
@@ -542,9 +553,7 @@ export default function BookingPage() {
     }
   }, [mode, assignedTeacher, selectedTeacherId]);
 
-  const effectiveDurationMinutes = isTrialBooking
-    ? 25
-    : (activeEnrollment?.durationMinutes ?? 45);
+  const effectiveDurationMinutes = isTrialBooking ? 25 : (activeEnrollment?.durationMinutes ?? 45);
 
   const remainingSessions = activeEnrollment?.remainingSessions ?? ledgerBalance ?? 0;
   const canBookRecurring4 =
@@ -700,7 +709,8 @@ export default function BookingPage() {
       return;
     }
 
-    const recurringCount = mode === 'active_package' && recurringWeekly && canBookRecurring4 ? 4 : 1;
+    const recurringCount =
+      mode === 'active_package' && recurringWeekly && canBookRecurring4 ? 4 : 1;
     const res = await apiJson<{ sessions: ApiSessionDto[] }>('/api/v1/sessions', {
       method: 'POST',
       body: JSON.stringify({
@@ -1071,20 +1081,52 @@ export default function BookingPage() {
               </div>
 
               {weekOffset !== 0 && (
-                <button
-                  type="button"
-                  className="tt-tool-btn"
-                  onClick={() => setWeekOffset(0)}
-                >
+                <button type="button" className="tt-tool-btn" onClick={() => setWeekOffset(0)}>
                   Tuần này
                 </button>
               )}
 
-              <button
-                type="button"
-                className="tt-tool-btn"
-                onClick={() => setHistoryOpen(true)}
-              >
+              {activeTeacher && (
+                <button
+                  type="button"
+                  className="tt-tool-btn"
+                  disabled={matchReasonBusy}
+                  onClick={async () => {
+                    if (matchReason?.teacherId === activeTeacher.id) {
+                      setMatchReason(null);
+                      return;
+                    }
+                    setMatchReasonBusy(true);
+                    const res = await apiJson<{
+                      summary: string;
+                      result?: { highlights?: string[] };
+                    }>('/api/v1/ai/matching-explanation', {
+                      method: 'POST',
+                      body: JSON.stringify({ teacherId: activeTeacher.id }),
+                    });
+                    setMatchReasonBusy(false);
+                    if (!res.ok) {
+                      pushToast({
+                        tone: 'danger',
+                        title: 'Chưa xem được giải thích ghép đôi',
+                        description: res.message,
+                      });
+                      return;
+                    }
+                    setMatchReason({
+                      teacherId: activeTeacher.id,
+                      summary: res.data.summary,
+                      highlights: Array.isArray(res.data.result?.highlights)
+                        ? res.data.result.highlights
+                        : [],
+                    });
+                  }}
+                >
+                  <span>{matchReasonBusy ? 'Đang xem...' : 'Vì sao hợp?'}</span>
+                </button>
+              )}
+
+              <button type="button" className="tt-tool-btn" onClick={() => setHistoryOpen(true)}>
                 <History size={13} aria-hidden="true" />
                 <span>Lịch sử ({completedSessions.length})</span>
               </button>
@@ -1094,6 +1136,24 @@ export default function BookingPage() {
               </Link>
             </div>
           </header>
+
+          {matchReason && matchReason.teacherId === activeTeacher?.id && (
+            <div className="tt-notice-strip">
+              <span>
+                <strong>Phù hợp với thầy/cô {activeTeacher?.name}:</strong> {matchReason.summary}
+                {matchReason.highlights.length > 0
+                  ? ` (${matchReason.highlights.join(' · ')})`
+                  : ''}
+              </span>
+              <button
+                type="button"
+                className="tt-conflict-close"
+                onClick={() => setMatchReason(null)}
+              >
+                Đóng
+              </button>
+            </div>
+          )}
 
           {/* Slim notice only when package exhausted / trial used */}
           {(mode === 'exhausted_package' || mode === 'need_package') && (
@@ -1173,7 +1233,8 @@ export default function BookingPage() {
                       const otherClassesInPeriod = movingSession
                         ? myClasses.filter((s) => s.id !== movingSession.id)
                         : myClasses;
-                      const hasBookedPeriod = otherClassesInPeriod.length > 0 || cellPending.length > 0;
+                      const hasBookedPeriod =
+                        otherClassesInPeriod.length > 0 || cellPending.length > 0;
                       const cellSlots =
                         !hasBookedPeriod && showSlotsOnGrid && !teacherSlotOccupied && !day.isPast
                           ? mergedSlots.filter(
@@ -1545,7 +1606,8 @@ export default function BookingPage() {
             ) : confirmingCancel ? (
               <div className="space-y-3 pt-2 border-t border-hairline">
                 <p className="text-xs text-ink-secondary">
-                  Huỷ trước 12 tiếng sẽ được hoàn lại 1 buổi vào gói học. Em chắc chắn muốn huỷ buổi này?
+                  Huỷ trước 12 tiếng sẽ được hoàn lại 1 buổi vào gói học. Em chắc chắn muốn huỷ buổi
+                  này?
                 </p>
                 <div className="flex items-center justify-end gap-2">
                   <Button variant="secondary" size="sm" onClick={() => setConfirmingCancel(false)}>
@@ -1581,11 +1643,7 @@ export default function BookingPage() {
                     >
                       Đổi giờ
                     </Button>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => setConfirmingCancel(true)}
-                    >
+                    <Button variant="secondary" size="sm" onClick={() => setConfirmingCancel(true)}>
                       Huỷ buổi
                     </Button>
                   </>
@@ -1613,9 +1671,7 @@ export default function BookingPage() {
             ? `Đổi giờ · ${periodViLabel(rescheduleTarget.period)} (${formatFriendlyDate(rescheduleTarget.dateIso)})`
             : 'Đổi giờ học'
         }
-        subtitle={
-          rescheduleTarget ? `Giờ hiện tại: ${rescheduleTarget.timeRange}` : undefined
-        }
+        subtitle={rescheduleTarget ? `Giờ hiện tại: ${rescheduleTarget.timeRange}` : undefined}
         maxWidthClass="max-w-md"
       >
         <div className="space-y-4">
@@ -1625,7 +1681,8 @@ export default function BookingPage() {
             <p className="text-sm text-ink-secondary">Chưa tải được giờ trống của buổi này.</p>
           ) : rescheduleSlots.length === 0 ? (
             <p className="text-sm text-ink-secondary">
-              Buổi này không còn giờ trống khác. Em có thể chuyển buổi học sang ngày hoặc buổi khác nhé.
+              Buổi này không còn giờ trống khác. Em có thể chuyển buổi học sang ngày hoặc buổi khác
+              nhé.
             </p>
           ) : (
             <div className="tt-resched-chips">
@@ -1762,13 +1819,25 @@ export default function BookingPage() {
                     </div>
                     <div className="text-xs text-ink-muted">{ses.teacherName}</div>
                   </div>
-                  <Link
-                    to="/student/progress"
-                    className="tt-footer-link"
-                    onClick={() => setHistoryOpen(false)}
-                  >
-                    Nhận xét →
-                  </Link>
+                  <div className="flex items-center gap-3">
+                    {ses.recordingUrl && (
+                      <a
+                        href={ses.recordingUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="tt-footer-link"
+                      >
+                        Xem lại ↗
+                      </a>
+                    )}
+                    <Link
+                      to="/student/progress"
+                      className="tt-footer-link"
+                      onClick={() => setHistoryOpen(false)}
+                    >
+                      Nhận xét →
+                    </Link>
+                  </div>
                 </div>
               ))
             )

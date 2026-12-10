@@ -1,0 +1,30 @@
+services:
+  - type: web
+    name: webenglish-1-1
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm --workspace apps/api run start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: MONGODB_URI
+        sync: false
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      - key: STORAGE_PROVIDER
+        value: gridfs
+      - key: MAIL_PROVIDER
+        value: mock
+      - key: AI_PROVIDER
+        value: mock
+      - key: PAYMENT_PROVIDER
+        value: manual_bank_transfer
+      - key: BOOTSTRAP_ADMIN_EMAIL
+        sync: false
+      - key: BOOTSTRAP_ADMIN_PASSWORD
+        sync: false

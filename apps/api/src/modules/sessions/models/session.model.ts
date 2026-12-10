@@ -27,6 +27,14 @@ export interface ISessionChatMessage {
   sentAt: Date;
 }
 
+export interface ISessionMaterial {
+  id: string;
+  title: string;
+  url: string;
+  kind: 'slide' | 'pdf' | 'audio' | 'link';
+  addedAt: Date;
+}
+
 export interface ISession extends Document {
   studentId: mongoose.Types.ObjectId;
   teacherId: mongoose.Types.ObjectId;
@@ -59,6 +67,9 @@ export interface ISession extends Document {
   chatMessages: ISessionChatMessage[];
   requestId?: mongoose.Types.ObjectId;
   learningGoals: { code: string; label: string }[];
+  recordingUrl?: string;
+  recordingNote?: string;
+  materials: ISessionMaterial[];
 }
 
 const sessionSchema = new Schema<ISession>(
@@ -143,6 +154,20 @@ const sessionSchema = new Schema<ISession>(
           senderRole: { type: String, enum: ['student', 'teacher'], required: true },
           text: { type: String, required: true },
           sentAt: { type: Date, required: true },
+        },
+      ],
+      default: [],
+    },
+    recordingUrl: { type: String },
+    recordingNote: { type: String },
+    materials: {
+      type: [
+        {
+          id: { type: String, required: true },
+          title: { type: String, required: true },
+          url: { type: String, required: true },
+          kind: { type: String, enum: ['slide', 'pdf', 'audio', 'link'], default: 'link' },
+          addedAt: { type: Date, required: true },
         },
       ],
       default: [],

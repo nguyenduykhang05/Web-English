@@ -14,6 +14,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { apiJson, type ApiLearningPathDto, type ApiLessonDto } from '@/lib/apiClient';
+import { useUIStore } from '@/stores/useUIStore';
 import { Panel } from '@/components/ui/Panel';
 import { Button } from '@/components/ui/Button';
 import { ErrorNotice, LoadingSkeleton } from '@/components/ui/States';
@@ -56,12 +57,37 @@ export default function LearningPathPage({
       ? rawTab
       : 'roadmap');
 
+  const { pushToast } = useUIStore();
   const [path, setPath] = useState<ApiLearningPathDto | null>(null);
   const [placement, setPlacement] = useState<ApiPlacementSubmissionDto | null>(null);
   const [lessons, setLessons] = useState<ApiLessonDto[]>([]);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
   const [examOpen, setExamOpen] = useState(false);
+  const [proposingPath, setProposingPath] = useState(false);
+
+  const handleRequestAiPathProposal = async () => {
+    setProposingPath(true);
+    const res = await apiJson<{ summary?: string }>('/api/v1/ai/path-proposal', {
+      method: 'POST',
+      body: JSON.stringify({ focusGoal: path?.goalType }),
+    });
+    setProposingPath(false);
+    if (!res.ok) {
+      pushToast({
+        tone: 'danger',
+        title: 'Chưa tạo được chặng AI đề xuất',
+        description: res.message,
+      });
+      return;
+    }
+    pushToast({
+      tone: 'success',
+      title: 'AI đã đề xuất thêm chặng bổ sung',
+      description: 'Chặng mới đang ở trạng thái chờ giáo viên 1-1 kiểm duyệt.',
+    });
+    await load();
+  };
 
   const load = useCallback(async () => {
     const [plan, submission, materials] = await Promise.all([
@@ -118,23 +144,20 @@ export default function LearningPathPage({
       {tab === 'assessment' && (
         <>
           <LevelAssessmentPanel onChanged={() => void load()} />
-          <details className="workspace-disclosure">
-            <summary>Bài kiểm tra do giáo viên giao</summary>
-            <Panel className="workspace-panel">
-              <h2>Bài đánh giá có giáo viên chấm</h2>
-              <p>
-                {placement
-                  ? placement.status === 'graded'
-                    ? 'Bài đã được chấm. Xem nhận xét và các kỹ năng được giáo viên đánh giá.'
-                    : 'Bài đã được nộp và đang chờ giáo viên chấm.'
-                  : 'Làm bài đầu vào để giáo viên đánh giá và nhận xét năng lực của bạn.'}
-              </p>
-              <Button onClick={() => setExamOpen(true)}>
-                {placement ? 'Xem bài và kết quả' : 'Làm bài đánh giá đầu vào'}
-              </Button>
-            </Panel>
-            <StudentCourseExams />
-          </details>
+          <Panel className="workspace-panel space-y-2">
+            <h2>Bài đánh giá có giáo viên chấm</h2>
+            <p>
+              {placement
+                ? placement.status === 'graded'
+                  ? 'Bài đã được chấm. Xem nhận xét và các kỹ năng được giáo viên đánh giá.'
+                  : 'Bài đã được nộp và đang chờ giáo viên chấm.'
+                : 'Làm bài đầu vào hoặc tạo đề AI để đánh giá điểm mạnh/yếu và nhận lộ trình cá nhân hóa.'}
+            </p>
+            <Button onClick={() => setExamOpen(true)}>
+              {placement ? 'Xem bài và kết quả' : 'Mở bài kiểm tra đầu vào'}
+            </Button>
+          </Panel>
+          <StudentCourseExams />
         </>
       )}
 
@@ -160,7 +183,19 @@ export default function LearningPathPage({
             <Panel className="workspace-panel">
               <div className="workspace-section-title">
                 <h2 title={path.title}>Kế hoạch 1-1 với giáo viên</h2>
-                <span>Mục tiêu: {path.targetCefr}</span>
+                <div className="flex flex-wrap items-center gap-3">
+                  <span>Mục tiêu: {path.targetCefr}</span>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    disabled={proposingPath}
+                    onClick={() => void handleRequestAiPathProposal()}
+                  >
+                    <BookOpen size={14} aria-hidden="true" />
+                    <span>{proposingPath ? 'AI đang đề xuất...' : 'AI đề xuất chặng bổ sung'}</span>
+                  </Button>
+                </div>
               </div>
               <p className="mb-4">Mở từng chặng để xem nội dung.</p>
               {stages.map((stage) => {

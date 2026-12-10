@@ -51,9 +51,9 @@
 .auth-presentation .hero-visual {
   flex: none;
   width: 100%;
-  max-width: 390px;
-  padding: 26px 12px 0;
-  margin: 8px auto 20px;
+  max-width: 440px;
+  padding: 14px 0 0;
+  margin: 6px auto 16px;
 }
 .auth-presentation .motion-preference {
   color: #5a7395;
@@ -214,7 +214,8 @@
     margin: 0;
     padding: 0;
   }
-  .auth-presentation .visual-satellite {
+  .auth-presentation .hero-photo-live,
+  .auth-presentation .hero-photo-caption {
     display: none;
   }
   .auth-presentation .motion-preference.is-compact {

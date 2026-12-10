@@ -921,7 +921,7 @@ export default function VocabPracticePage({
           ) : cards.length === 0 ? (
             <EmptyState
               title="Bộ thẻ chưa có từ vựng"
-              hint="Mở Chọn bộ thẻ để thêm từ hoặc chọn bộ khác."
+              hint="Chọn bộ thẻ khác hoặc bấm Thêm từ mới ở bên dưới."
             />
           ) : (
             <>
@@ -1156,71 +1156,68 @@ export default function VocabPracticePage({
                     </div>
                   )}
 
-                  <details className="practice-picker flash-options">
-                    <summary>{lang === 'vi' ? 'Tùy chọn thẻ từ' : 'Card options'}</summary>
-                    <div className="pt-3 border-t border-hairline flex flex-wrap items-center justify-between gap-3 text-xs">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setStarredOnly((s) => !s);
-                            setCardIdx(0);
-                            setFlipped(false);
-                          }}
-                          className={cn(
-                            'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[var(--radius-sm)] border cursor-pointer',
-                            starredOnly
-                              ? 'bg-accent-soft text-accent border-accent-border font-semibold'
-                              : 'bg-subtle text-ink-secondary border-hairline',
-                          )}
-                        >
-                          <Star className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Thẻ gắn sao ({cards.filter((c) => c.starred).length})</span>
-                        </button>
+                  <div className="pt-3 border-t border-hairline flex flex-wrap items-center justify-between gap-3 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setStarredOnly((s) => !s);
+                          setCardIdx(0);
+                          setFlipped(false);
+                        }}
+                        className={cn(
+                          'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[var(--radius-sm)] border cursor-pointer',
+                          starredOnly
+                            ? 'bg-accent-soft text-accent border-accent-border font-semibold'
+                            : 'bg-subtle text-ink-secondary border-hairline',
+                        )}
+                      >
+                        <Star className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Thẻ gắn sao ({cards.filter((c) => c.starred).length})</span>
+                      </button>
 
-                        <button
-                          type="button"
-                          onClick={() => setMinimalMode((m) => !m)}
-                          className={cn(
-                            'px-2.5 py-1 rounded-[var(--radius-sm)] border cursor-pointer',
-                            minimalMode
-                              ? 'bg-accent-soft text-accent border-accent-border font-semibold'
-                              : 'bg-subtle text-ink-secondary border-hairline',
-                          )}
-                        >
-                          {minimalMode
-                            ? lang === 'vi'
-                              ? 'Hiện ví dụ và phiên âm'
-                              : 'Show examples and pronunciation'
-                            : lang === 'vi'
-                              ? 'Ẩn ví dụ và phiên âm'
-                              : 'Hide examples and pronunciation'}
-                        </button>
+                      <button
+                        type="button"
+                        onClick={() => setMinimalMode((m) => !m)}
+                        className={cn(
+                          'px-2.5 py-1 rounded-[var(--radius-sm)] border cursor-pointer',
+                          minimalMode
+                            ? 'bg-accent-soft text-accent border-accent-border font-semibold'
+                            : 'bg-subtle text-ink-secondary border-hairline',
+                        )}
+                      >
+                        {minimalMode
+                          ? lang === 'vi'
+                            ? 'Hiện ví dụ và phiên âm'
+                            : 'Show examples and pronunciation'
+                          : lang === 'vi'
+                            ? 'Ẩn ví dụ và phiên âm'
+                            : 'Hide examples and pronunciation'}
+                      </button>
 
-                        <button
-                          type="button"
-                          onClick={() => setAutoplay((a) => !a)}
-                          className={cn(
-                            'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[var(--radius-sm)] border cursor-pointer',
-                            autoplay
-                              ? 'bg-[var(--status-completed-bg)] text-[var(--status-completed-text)] border-hairline font-semibold'
-                              : 'bg-subtle text-ink-secondary border-hairline',
-                          )}
-                        >
-                          {autoplay ? (
-                            <Square className="h-3 w-3" aria-hidden="true" />
-                          ) : (
-                            <Play className="h-3 w-3" aria-hidden="true" />
-                          )}
-                          <span>{autoplay ? 'Dừng tự động phát' : 'Tự động phát'}</span>
-                        </button>
-                      </div>
-
-                      <span className="hidden sm:inline font-mono text-ink-muted">
-                        Phím tắt: Space (lật) · A (nghe) · 1–4 (SRS) · ←/→ (chuyển thẻ) · Z (Zen) · N (sổ tay)
-                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setAutoplay((a) => !a)}
+                        className={cn(
+                          'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[var(--radius-sm)] border cursor-pointer',
+                          autoplay
+                            ? 'bg-[var(--status-completed-bg)] text-[var(--status-completed-text)] border-hairline font-semibold'
+                            : 'bg-subtle text-ink-secondary border-hairline',
+                        )}
+                      >
+                        {autoplay ? (
+                          <Square className="h-3 w-3" aria-hidden="true" />
+                        ) : (
+                          <Play className="h-3 w-3" aria-hidden="true" />
+                        )}
+                        <span>{autoplay ? 'Dừng tự động phát' : 'Tự động phát'}</span>
+                      </button>
                     </div>
-                  </details>
+
+                    <span className="hidden sm:inline font-mono text-ink-muted">
+                      Phím tắt: Space (lật) · A (nghe) · 1–4 (SRS) · ←/→ (chuyển thẻ) · Z (Zen) · N (sổ tay)
+                    </span>
+                  </div>
                 </div>
               )}
 
@@ -1748,9 +1745,53 @@ export default function VocabPracticePage({
         </Panel>
       )}
 
-      {/* Category Filter */}
-      <details className="practice-picker">
-        <summary>{lang === 'vi' ? 'Chọn bộ thẻ' : 'Choose a deck'}</summary>
+      {/* Always-visible Deck Picker */}
+      <section
+        className="space-y-4 pt-6 border-t border-hairline"
+        aria-labelledby="vocab-deck-picker-heading"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 id="vocab-deck-picker-heading" className="text-base font-semibold text-ink">
+            {lang === 'vi' ? 'Chọn bộ thẻ' : 'Choose a deck'}{' '}
+            <span className="text-ink-muted font-normal">({filteredDecks.length})</span>
+          </h2>
+          <div className="flex flex-wrap items-center gap-2">
+            {activeDeck?.sourceUrl && (
+              <a
+                href={activeDeck.sourceUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 text-xs text-accent hover:underline mr-1"
+              >
+                <span>Nguồn mở</span>
+                <ExternalLink className="h-3 w-3" aria-hidden="true" />
+              </a>
+            )}
+            <Button
+              variant="secondary"
+              size="sm"
+              className="rounded-full bg-surface"
+              disabled={syncing}
+              onClick={() => void handleSyncSessionVocab()}
+            >
+              <RefreshCw
+                className={cn('h-3.5 w-3.5 text-accent', syncing && 'animate-spin')}
+                aria-hidden="true"
+              />
+              <span>{syncing ? 'Đang đồng bộ...' : 'Lấy từ buổi học 1-1'}</span>
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              className="rounded-full"
+              onClick={() => setAddModalOpen(true)}
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Thêm từ mới</span>
+            </Button>
+          </div>
+        </div>
+
         <div className="flex flex-wrap items-center gap-2">
           {CATEGORY_TABS.map((t) => (
             <button
@@ -1769,8 +1810,7 @@ export default function VocabPracticePage({
           ))}
         </div>
 
-        {/* Deck Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+        <div className="border border-hairline rounded-[var(--radius-md)] bg-surface divide-y divide-[var(--border)] overflow-hidden">
           {filteredDecks.map((deck) => {
             const isSelected = deck.id === selectedDeckId;
             const masteredPct =
@@ -1782,86 +1822,44 @@ export default function VocabPracticePage({
                 key={deck.id}
                 type="button"
                 aria-pressed={isSelected}
-                onClick={(event) => {
+                onClick={() => {
                   setSelectedDeckId(deck.id);
-                  const picker = event.currentTarget.closest('details');
-                  if (picker) {
-                    picker.open = false;
-                    picker.querySelector('summary')?.focus();
-                  }
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
                 className={cn(
-                  'text-left p-4 rounded-2xl border bg-surface ui-transition cursor-pointer space-y-2.5 shadow-[0_1px_2px_rgba(28,25,23,0.03)]',
-                  isSelected
-                    ? 'border-accent ring-2 ring-accent/20 bg-accent-soft/20'
-                    : 'border-hairline hover:border-accent-border/80',
+                  'w-full text-left px-4 py-3.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 ui-transition cursor-pointer',
+                  isSelected ? 'bg-accent-soft/45' : 'hover:bg-subtle',
                 )}
               >
-                <div className="flex items-start justify-between gap-2">
-                  <Badge tone={deck.category === 'session_notes' ? 'confirmed' : 'neutral'}>
-                    {deck.category === 'session_notes'
-                      ? 'Từ buổi học 1-1'
-                      : `Trình độ ${deck.cefrLevel}`}
-                  </Badge>
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <strong className="text-sm font-semibold text-ink">{deck.titleVi}</strong>
+                    <Badge tone={deck.category === 'session_notes' ? 'confirmed' : 'neutral'}>
+                      {deck.category === 'session_notes'
+                        ? 'Từ buổi học 1-1'
+                        : `Trình độ ${deck.cefrLevel}`}
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-ink-secondary line-clamp-1">{deck.description}</p>
+                </div>
+
+                <div className="flex items-center gap-3 shrink-0">
                   <span className="text-xs text-ink-muted tabular-nums">
                     {deck.cardsCount} thẻ ·{' '}
                     <strong className="text-accent">{deck.dueCount} cần ôn</strong>
                   </span>
-                </div>
-                <h2 className="text-sm font-bold text-ink leading-snug">{deck.titleVi}</h2>
-                <p className="text-xs text-ink-secondary line-clamp-2">{deck.description}</p>
-                <div className="pt-1 space-y-1">
-                  <div className="h-1.5 rounded-full bg-subtle overflow-hidden">
+                  <div className="w-24 h-1.5 rounded-full bg-subtle overflow-hidden">
                     <div
                       className="h-full bg-accent rounded-full"
                       style={{ width: `${masteredPct}%` }}
                     />
                   </div>
-                  {deck.sourceName && (
-                    <p className="text-[11px] text-ink-muted truncate">Nguồn: {deck.sourceName}</p>
-                  )}
                 </div>
               </button>
             );
           })}
         </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="secondary"
-            size="sm"
-            className="rounded-full bg-surface"
-            disabled={syncing}
-            onClick={() => void handleSyncSessionVocab()}
-          >
-            <RefreshCw
-              className={cn('h-3.5 w-3.5 text-accent', syncing && 'animate-spin')}
-              aria-hidden="true"
-            />
-            <span>{syncing ? 'Đang đồng bộ...' : 'Lấy từ buổi học 1-1'}</span>
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            className="rounded-full"
-            onClick={() => setAddModalOpen(true)}
-          >
-            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Thêm từ mới</span>
-          </Button>
-        </div>
-        {activeDeck?.sourceUrl && (
-          <a
-            href={activeDeck?.sourceUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1 text-xs text-accent hover:underline"
-          >
-            <span>Nguồn mở</span>
-            <ExternalLink className="h-3 w-3" aria-hidden="true" />
-          </a>
-        )}
-      </details>
+      </section>
 
       {/* Add Custom Vocab Card Modal */}
       <Modal

@@ -732,6 +732,110 @@
   cursor: not-allowed;
 }
 
+/* Personalized daily practice & pace forecast (hairline Editorial rows, zero card-soup) */
+.sd-section-sub {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.sd-daily-list {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--border);
+}
+
+.sd-daily-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 13px 4px;
+  border-bottom: 1px solid var(--border);
+  text-decoration: none;
+  color: inherit;
+  transition: background-color 0.14s ease;
+}
+
+.sd-daily-row:hover {
+  background: var(--surface-hover);
+}
+
+.sd-daily-tag {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--accent-text);
+  min-width: 74px;
+  flex-shrink: 0;
+}
+
+.sd-daily-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sd-daily-info strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.sd-daily-info span {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.sd-daily-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--accent-text);
+  flex-shrink: 0;
+}
+
+.sd-pace-block {
+  border-top: 1px solid var(--border);
+  padding-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sd-pace-block h3 {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.sd-pace-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sd-pace-rows > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.sd-pace-rows span {
+  color: var(--text-secondary);
+}
+
+.sd-pace-rows strong {
+  color: var(--text-primary);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
 /* Responsive breakpoints */
 @media (max-width: 1040px) {
   .sd-grid {

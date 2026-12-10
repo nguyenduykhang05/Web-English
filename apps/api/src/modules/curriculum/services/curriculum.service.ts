@@ -93,6 +93,7 @@ function sanitizeHomeworkForViewer(doc: IHomework | (Record<string, unknown> & {
     title: h.title,
     homeworkType: h.homeworkType,
     skillFocus: h.skillFocus,
+    durationMinutes: h.durationMinutes,
     prompt: h.prompt,
     questions: h.questions.map((q) => ({
       id: q.id,
@@ -101,6 +102,10 @@ function sanitizeHomeworkForViewer(doc: IHomework | (Record<string, unknown> & {
       options: q.options,
       pairs: q.pairs,
       maxPoints: q.maxPoints,
+      ...(q.partNumber !== undefined ? { partNumber: q.partNumber } : {}),
+      ...(q.partTitle ? { partTitle: q.partTitle } : {}),
+      ...(q.passage ? { passage: q.passage } : {}),
+      ...(q.wordBank?.length ? { wordBank: q.wordBank } : {}),
       ...(hideAnswers ? {} : { correctAnswer: q.correctAnswer }),
     })),
     maxScore: h.maxScore,

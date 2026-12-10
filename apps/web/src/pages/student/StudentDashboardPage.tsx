@@ -432,6 +432,9 @@ export default function StudentDashboardPage() {
   const activeAtt = attendanceItems[safeIdx] ?? null;
 
   const upcomingSessions = dashboard?.upcomingSessions ?? [];
+  const dailyTasks = dashboard?.personalizedPlan?.dailyTasks ?? [];
+  const weakestSkills = dashboard?.personalizedPlan?.weakestSkills ?? [];
+  const paceForecast = dashboard?.personalizedPlan?.paceForecast ?? null;
 
   return (
     <div className="sd-page dashboard-editorial">
@@ -572,6 +575,46 @@ export default function StudentDashboardPage() {
               </div>
             )}
           </section>
+
+          {dailyTasks.length > 0 && (
+            <section className="sd-section" aria-labelledby="sd-plan-heading">
+              <div className="sd-section-head">
+                <div>
+                  <h2 id="sd-plan-heading">Luyện tập cá nhân hóa hôm nay</h2>
+                  {weakestSkills.length > 0 && (
+                    <p className="sd-section-sub">
+                      Ưu tiên củng cố: {weakestSkills.join(' · ')}
+                    </p>
+                  )}
+                </div>
+                <Link className="sd-see-all" to="/student/vocab">
+                  Mở ôn tập
+                  <ChevronRight size={15} aria-hidden="true" />
+                </Link>
+              </div>
+              <div className="sd-daily-list">
+                {dailyTasks.map((task) => (
+                  <Link key={task.id} to={task.href} className="sd-daily-row">
+                    <span className="sd-daily-tag">
+                      {task.kind === 'vocab'
+                        ? 'Từ vựng'
+                        : task.kind === 'grammar'
+                          ? 'Ngữ pháp'
+                          : 'Nghe & Nói'}
+                    </span>
+                    <div className="sd-daily-info">
+                      <strong>{task.title}</strong>
+                      <span>{task.reason}</span>
+                    </div>
+                    <span className="sd-daily-go">
+                      Luyện ngay
+                      <ChevronRight size={14} aria-hidden="true" />
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            </section>
+          )}
 
           <section className="sd-section" aria-labelledby="sd-courses-heading">
             <div className="sd-section-head">
@@ -862,6 +905,35 @@ export default function StudentDashboardPage() {
               </div>
             )}
           </div>
+
+          {paceForecast && (
+            <div className="sd-pace-block">
+              <h3>Dự báo tiến độ mục tiêu</h3>
+              <div className="sd-pace-rows">
+                <div>
+                  <span>Nhịp độ kế hoạch</span>
+                  <strong>{paceForecast.sessionsPerWeek} buổi/tuần</strong>
+                </div>
+                <div>
+                  <span>Ước tính còn lại</span>
+                  <strong>{paceForecast.estimatedRemainingSessions} buổi 1-1</strong>
+                </div>
+                {paceForecast.projectedDateIso && (
+                  <div>
+                    <span>Dự kiến đạt mục tiêu</span>
+                    <strong>
+                      {new Intl.DateTimeFormat('vi-VN', {
+                        day: '2-digit',
+                        month: '2-digit',
+                        year: 'numeric',
+                        timeZone,
+                      }).format(new Date(paceForecast.projectedDateIso))}
+                    </strong>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
         </aside>
       </div>
     </div>

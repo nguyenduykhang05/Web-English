@@ -28,6 +28,8 @@ export interface IEnrollment extends Document {
   autoSchedule?: boolean;
   autoScheduleSessionsPerWeek?: number;
   autoSchedulePreferredPeriod?: 'any' | 'morning' | 'afternoon' | 'evening';
+  createdAt?: Date;
+  updatedAt?: Date;
 }
 
 const enrollmentSchema = new Schema<IEnrollment>(

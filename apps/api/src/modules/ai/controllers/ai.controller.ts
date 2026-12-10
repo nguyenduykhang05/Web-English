@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
+import { z } from 'zod';
 import {
   AiExerciseGenSchema,
   AiMatchingExplainSchema,
@@ -18,11 +19,17 @@ import {
   aiExplainMatching,
   aiExplainPlacement,
   aiGenerateExercise,
+  aiGeneratePlacementExam,
   aiProposeLearningPath,
   aiSummarizeSession,
   decideAiLogProposal,
+  getAiStatusInfo,
   listAiLogs,
 } from '../services/ai.service.js';
+
+const GeneratePlacementExamSchema = z.object({
+  targetGoal: z.string().trim().max(40).optional(),
+});
 
 export async function writingAssessmentController(req: Request, res: Response, next: NextFunction) {
   try {
@@ -142,6 +149,32 @@ export async function decideAiProposalController(req: Request, res: Response, ne
       ip: req.ip,
     });
     res.json({ data });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function aiStatusController(_req: Request, res: Response, next: NextFunction) {
+  try {
+    res.json({ data: getAiStatusInfo() });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function generatePlacementExamController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    if (!req.user) throw new AppError(401, 'UNAUTHORIZED', 'Unauthorized');
+    const body = GeneratePlacementExamSchema.parse(req.body ?? {});
+    const data = await aiGeneratePlacementExam(body, {
+      id: req.user.id,
+      role: req.user.role,
+    });
+    res.status(201).json({ data });
   } catch (err) {
     next(err);
   }

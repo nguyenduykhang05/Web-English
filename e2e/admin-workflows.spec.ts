@@ -12,6 +12,83 @@ async function login(page: Page) {
   };
 }
 
+test('merged syllabus editor persists real lesson content and parent links open the correct report', async ({
+  page,
+}) => {
+  const headers = await login(page);
+  await page.goto('/admin/courses');
+  await page.getByRole('button', { name: 'Giáo trình', exact: true }).first().click();
+  const syllabus = page.getByRole('dialog', { name: 'Giáo trình theo buổi', exact: true });
+  if (!(await syllabus.getByLabel('Tên bài học', { exact: true }).count()))
+    await syllabus.getByRole('button', { name: 'Thêm buổi học', exact: true }).click();
+  await syllabus
+    .getByLabel('Tên bài học', { exact: true })
+    .first()
+    .fill('Email báo cáo tiến độ dự án');
+  await syllabus
+    .getByLabel('Nội dung / Mục tiêu', { exact: true })
+    .first()
+    .fill('Viết email nêu tiến độ, trở ngại và đề xuất bước tiếp theo.');
+  await syllabus.getByRole('button', { name: 'Lưu giáo trình', exact: true }).click();
+  await expect(syllabus).not.toBeVisible();
+  await page.reload();
+  await page.getByRole('button', { name: 'Giáo trình', exact: true }).first().click();
+  await expect(syllabus.getByLabel('Tên bài học', { exact: true }).first()).toHaveValue(
+    'Email báo cáo tiến độ dự án',
+  );
+  await syllabus.getByRole('button', { name: 'Đóng hộp thoại', exact: true }).click();
+  const students = await page.request.get('/api/v1/students?limit=20', { headers });
+  const student = (await students.json()).data.items[0];
+  await page.goto('/admin/students');
+  await page.getByRole('button', { name: 'Xem hồ sơ', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Tạo liên kết báo cáo phụ huynh', exact: true }).click();
+  const link = page.getByLabel('Liên kết báo cáo', { exact: true });
+  await expect(link).toHaveValue(/\/parent\/[a-f0-9]{48}$/);
+  await page.goto(await link.inputValue());
+  await expect(
+    page.getByRole('heading', { name: 'Báo cáo học tập — ' + student.user.fullName, exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('merged enrollment teacher transfer updates the actual responsible teacher', async ({
+  page,
+}) => {
+  const headers = await login(page);
+  const enrollments = await page.request.get('/api/v1/enrollments', { headers });
+  const active = (await enrollments.json()).data.find(
+    (item: { status: string }) => item.status === 'active',
+  );
+  expect(active).toBeTruthy();
+  const teachers = await page.request.get('/api/v1/teachers?limit=100', { headers });
+  const teacher = (await teachers.json()).data.items.find(
+    (item: { userId: string; reviewRequired?: boolean; reviewStatus?: string }) =>
+      item.userId !== active.teacherId &&
+      (!item.reviewRequired || item.reviewStatus === 'approved'),
+  );
+  expect(teacher).toBeTruthy();
+  await page.goto('/admin/enrollments?tab=teachers');
+  const row = page
+    .getByRole('row')
+    .filter({ hasText: active.studentName })
+    .filter({ hasText: active.packageName })
+    .first();
+  await row.getByRole('button', { name: 'Đổi giáo viên', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Đổi giáo viên phụ trách gói học', exact: true });
+  await dialog.getByLabel('Giáo viên thay thế', { exact: true }).selectOption(teacher.userId);
+  await dialog
+    .getByLabel('Lý do điều phối', { exact: true })
+    .fill('Điều chỉnh người phụ trách theo lịch học mới của học viên.');
+  await dialog.getByRole('button', { name: 'Xác nhận đổi giáo viên', exact: true }).click();
+  await expect(dialog.getByText(/Đã đổi giáo viên phụ trách/)).toBeVisible();
+  await dialog.getByRole('button', { name: 'Đóng', exact: true }).click();
+  await expect(row).toContainText(teacher.fullName);
+  const persisted = await page.request.get('/api/v1/enrollments', { headers });
+  expect(
+    (await persisted.json()).data.find((item: { id: string }) => item.id === active.id).teacherId,
+  ).toBe(teacher.userId);
+});
+
 test('admin workspaces render on desktop, phone and dark theme without broken navigation', async ({
   page,
 }, testInfo) => {
@@ -36,6 +113,7 @@ test('admin workspaces render on desktop, phone and dark theme without broken na
     '/admin/settings?tab=bank',
     '/admin/settings?tab=history',
     '/admin/schedule?tab=today',
+    '/admin/enrollments?tab=teachers',
   ]) {
     await page.goto(route);
     await expect(page.locator('main h1')).toHaveCount(1);

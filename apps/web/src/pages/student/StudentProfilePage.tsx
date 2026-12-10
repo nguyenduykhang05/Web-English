@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { Award, CalendarDays, Compass, Save } from 'lucide-react';
+import { Award, CalendarDays, Compass, Copy, Link2, RefreshCw, Save } from 'lucide-react';
 import { apiJson, getAccessToken } from '@/lib/apiClient';
 import { useUIStore } from '@/stores/useUIStore';
 import type { GoalType } from '@/types/domain';
@@ -64,6 +64,41 @@ export default function StudentProfilePage() {
   const [guardianPhone, setGuardianPhone] = useState('');
   const [guardianEmail, setGuardianEmail] = useState('');
   const [guardianRelation, setGuardianRelation] = useState('');
+  const [guardianLink, setGuardianLink] = useState('');
+  const [generatingLink, setGeneratingLink] = useState(false);
+
+  const handleGuardianLink = async (rotate = false) => {
+    setGeneratingLink(true);
+    const res = await apiJson<{ token: string; shareUrl: string }>(
+      '/api/v1/students/me/guardian-link',
+      {
+        method: 'POST',
+        body: JSON.stringify({ rotate }),
+      },
+    );
+    setGeneratingLink(false);
+    if (!res.ok) {
+      pushToast({
+        tone: 'danger',
+        title: 'Chưa tạo được liên kết phụ huynh',
+        description: res.message,
+      });
+      return;
+    }
+    const fullUrl =
+      typeof window !== 'undefined'
+        ? new URL('/parent/' + encodeURIComponent(res.data.token), window.location.origin).href
+        : res.data.shareUrl;
+    setGuardianLink(fullUrl);
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      await navigator.clipboard.writeText(fullUrl).catch(() => {});
+    }
+    pushToast({
+      tone: 'success',
+      title: rotate ? 'Đã đổi liên kết phụ huynh mới' : 'Đã sao chép liên kết báo cáo phụ huynh',
+      description: 'Phụ huynh có thể mở trực tiếp để xem lịch học và nhận xét sau mỗi buổi.',
+    });
+  };
 
   const load = useCallback(async () => {
     if (!getAccessToken()) {
@@ -338,6 +373,64 @@ export default function StudentProfilePage() {
               </div>
             </div>
           </form>
+
+          <div className="scp-section space-y-3 border-t border-[var(--border)]">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
+                  <Link2 size={15} aria-hidden="true" />
+                  <span>Cổng theo dõi dành cho Phụ huynh (chỉ đọc)</span>
+                </h2>
+                <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                  Tạo đường dẫn bảo mật để phụ huynh xem lịch học 1-1, số buổi còn lại và nhận xét
+                  của giáo viên mà không cần mật khẩu.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={generatingLink || !hasToken}
+                  onClick={() => void handleGuardianLink(false)}
+                >
+                  <Copy size={14} aria-hidden="true" />
+                  <span>{guardianLink ? 'Sao chép lại link' : 'Tạo & sao chép link'}</span>
+                </Button>
+                {guardianLink && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={generatingLink}
+                    onClick={() => void handleGuardianLink(true)}
+                  >
+                    <RefreshCw size={14} aria-hidden="true" />
+                    <span>Đổi link mới</span>
+                  </Button>
+                )}
+              </div>
+            </div>
+            {guardianLink && (
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  readOnly
+                  value={guardianLink}
+                  className="scp-input flex-1 text-xs font-mono"
+                  aria-label="Đường dẫn báo cáo phụ huynh"
+                />
+                <a
+                  href={guardianLink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-xs font-medium text-[var(--accent-text)] hover:underline whitespace-nowrap"
+                >
+                  Mở xem thử →
+                </a>
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>

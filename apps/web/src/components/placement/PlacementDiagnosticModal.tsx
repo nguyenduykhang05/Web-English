@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   CheckCircle2,
@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { apiJson, getAccessToken } from '@/lib/apiClient';
+import { apiJson, getAccessToken, type ApiInstantDiagnosticDto } from '@/lib/apiClient';
 import { cn } from '@/lib/utils';
 import { useUIStore } from '@/stores/useUIStore';
 
@@ -68,11 +68,14 @@ export function PlacementDiagnosticModal({
   onGradedSuccess,
 }: PlacementDiagnosticModalProps) {
   const { lang, pushToast } = useUIStore();
+  const navigate = useNavigate();
   const [tests, setTests] = useState<ApiPlacementTestDto[]>([]);
   const [selectedTest, setSelectedTest] = useState<ApiPlacementTestDto | null>(null);
   const [activeSubmission, setActiveSubmission] = useState<ApiPlacementSubmissionDto | null>(null);
+  const [instantDiagnostic, setInstantDiagnostic] = useState<ApiInstantDiagnosticDto | null>(null);
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [generatingAiExam, setGeneratingAiExam] = useState(false);
   const [formEmail, setFormEmail] = useState('');
   const [submissionNote, setSubmissionNote] = useState('');
 
@@ -119,6 +122,40 @@ export function PlacementDiagnosticModal({
 
   if (!isOpen) return null;
 
+  const handleGenerateAiExam = async () => {
+    if (!getAccessToken()) {
+      pushToast({
+        tone: 'danger',
+        title: 'Chưa đăng nhập',
+        description: 'Vui lòng đăng nhập tài khoản học viên để sinh đề kiểm tra AI.',
+      });
+      return;
+    }
+    setGeneratingAiExam(true);
+    try {
+      const res = await apiJson<{ testId: string; title: string; questionsCount: number }>(
+        '/api/v1/ai/generate-placement-exam',
+        {
+          method: 'POST',
+          body: JSON.stringify({ targetGoal: targetGoal || 'ielts' }),
+        },
+      );
+      if (res.ok && res.data.testId) {
+        pushToast({
+          tone: 'success',
+          title: 'Đã tạo đề kiểm tra đầu vào bằng AI',
+          description: `${res.data.title} (${res.data.questionsCount} câu hỏi).`,
+        });
+        onClose();
+        navigate(`/placement/exam/${res.data.testId}`);
+      } else if (!res.ok) {
+        pushToast({ tone: 'danger', title: 'Chưa thể tạo đề AI', description: res.message });
+      }
+    } finally {
+      setGeneratingAiExam(false);
+    }
+  };
+
   const handleConfirmSubmit = async () => {
     if (!selectedTest) return;
     if (!getAccessToken()) {
@@ -132,21 +169,23 @@ export function PlacementDiagnosticModal({
 
     setSubmitting(true);
     try {
-      const res = await apiJson<{ data: ApiPlacementSubmissionDto }>(
-        '/api/v1/learning-paths/placement-submissions/confirm',
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            testId: selectedTest._id,
-            googleFormResponseEmail: formEmail || undefined,
-            submissionNote: submissionNote || undefined,
-            targetGoal: targetGoal || selectedTest.targetGoal,
-          }),
-        },
-      );
+      const res = await apiJson<
+        ApiPlacementSubmissionDto & { instantDiagnostic?: ApiInstantDiagnosticDto }
+      >('/api/v1/learning-paths/placement-submissions/confirm', {
+        method: 'POST',
+        body: JSON.stringify({
+          testId: selectedTest._id,
+          googleFormResponseEmail: formEmail || undefined,
+          submissionNote: submissionNote || undefined,
+          targetGoal: targetGoal || selectedTest.targetGoal,
+        }),
+      });
 
       if (res.ok) {
-        setActiveSubmission(res.data.data);
+        setActiveSubmission(res.data);
+        if (res.data.instantDiagnostic) {
+          setInstantDiagnostic(res.data.instantDiagnostic);
+        }
         pushToast({
           tone: 'success',
           title: 'Đã xác nhận nộp bài thành công!',
@@ -243,7 +282,21 @@ export function PlacementDiagnosticModal({
                     </div>
                   </div>
                 )}
-                <div className="pt-2 flex justify-end">
+                <div className="pt-2 flex flex-wrap items-center justify-end gap-2">
+                  <Link
+                    to="/student/booking?view=book"
+                    onClick={onClose}
+                    className="px-3 py-1.5 rounded-lg border border-hairline bg-surface text-xs font-medium text-ink hover:border-accent"
+                  >
+                    Đặt 1 buổi học thử 1-1
+                  </Link>
+                  <Link
+                    to="/student/billing"
+                    onClick={onClose}
+                    className="px-3 py-1.5 rounded-lg border border-hairline bg-surface text-xs font-medium text-ink hover:border-accent"
+                  >
+                    Xem gói học phù hợp
+                  </Link>
                   <Button
                     variant="primary"
                     size="sm"
@@ -254,7 +307,7 @@ export function PlacementDiagnosticModal({
                       }
                     }}
                   >
-                    <span>Xem lộ trình cá nhân hóa của bạn →</span>
+                    <span>Xem lộ trình cá nhân hóa →</span>
                   </Button>
                 </div>
               </div>
@@ -276,12 +329,51 @@ export function PlacementDiagnosticModal({
                     ? 'Giảng viên sẽ chấm điểm chi tiết 7 kỹ năng, phát hiện các điểm yếu cụ thể và thiết kế lộ trình học riêng biệt cho bạn trong 2-4 giờ tới.'
                     : 'Ban học vụ đã nhận được xác nhận nộp bài từ Google Form. Hệ thống sẽ phân công giáo viên và thông báo ngay khi có kết quả.'}
                 </p>
-                <div className="pt-1 flex items-center gap-2 text-xs text-ink-muted">
-                  <UserCheck className="h-4 w-4 text-accent" />
-                  <span>Đã nộp ngày: {activeSubmission?.submittedAt ? new Date(activeSubmission.submittedAt).toLocaleString('vi-VN') : 'Gần đây'}</span>
+                <div className="pt-1 flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
+                  <div className="flex items-center gap-2">
+                    <UserCheck className="h-4 w-4 text-accent" />
+                    <span>Đã nộp ngày: {activeSubmission?.submittedAt ? new Date(activeSubmission.submittedAt).toLocaleString('vi-VN') : 'Gần đây'}</span>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <Link to="/student/booking?view=book" onClick={onClose} className="font-semibold text-accent hover:underline">
+                      Đặt buổi học thử 1-1 →
+                    </Link>
+                    <Link to="/student/billing" onClick={onClose} className="font-semibold text-ink hover:underline">
+                      Xem gói học →
+                    </Link>
+                  </div>
                 </div>
+                {instantDiagnostic && (
+                  <div className="pt-2 border-t border-amber-500/20 text-xs space-y-1">
+                    <p className="font-semibold text-ink">
+                      Phân tích sơ bộ: CEFR {instantDiagnostic.estimatedCefr} · {instantDiagnostic.correctCount}/{instantDiagnostic.totalQuestions} câu đúng ({instantDiagnostic.autoScorePercent}%)
+                    </p>
+                    <p className="text-ink-secondary">{instantDiagnostic.aiNote}</p>
+                  </div>
+                )}
               </div>
             )}
+
+            {/* 1-click AI Adaptive Placement Exam Generator */}
+            <div className="flex flex-wrap items-center justify-between gap-3 py-3 border-y border-hairline">
+              <div>
+                <p className="text-sm font-semibold text-ink">
+                  Tạo đề kiểm tra đầu vào AI theo mục tiêu
+                </p>
+                <p className="text-xs text-ink-secondary">
+                  Hệ thống sinh ngay đề thi đa kỹ năng 3 phần, chấm sơ bộ điểm mạnh/yếu và gợi ý lộ trình tức thì.
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                disabled={generatingAiExam}
+                onClick={() => void handleGenerateAiExam()}
+              >
+                <span>{generatingAiExam ? 'Đang tạo đề AI...' : 'Tạo đề AI & Thi ngay'}</span>
+              </Button>
+            </div>
 
             {/* Placement Tests Selector if multiple */}
             {tests.length > 1 && (

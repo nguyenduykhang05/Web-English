@@ -6,6 +6,10 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
 import { ErrorNotice, LoadingSkeleton } from '@/components/ui/States';
+import {
+  AdminTeacherReassignment,
+  type ReassignmentTarget,
+} from '@/components/admin/AdminTeacherReassignment';
 import { useUIStore } from '@/stores/useUIStore';
 import {
   AdminPage,
@@ -41,6 +45,7 @@ export default function AdminSchedulePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [selected, setSelected] = useState<ApiSessionDto | null>(null);
+  const [reassign, setReassign] = useState<ReassignmentTarget | null>(null);
   const [cancel, setCancel] = useState(false);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
@@ -224,6 +229,23 @@ export default function AdminSchedulePage() {
                       </Badge>
                     </td>
                     <td className="admin-row-actions">
+                      {item.status === 'scheduled' && Date.parse(item.startAt) > Date.now() && (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() =>
+                            setReassign({
+                              kind: 'session',
+                              id: item.id,
+                              title: item.title,
+                              teacherId: item.teacherId,
+                              teacherName: item.teacherName,
+                            })
+                          }
+                        >
+                          Đổi giáo viên
+                        </Button>
+                      )}
                       <Button
                         variant="secondary"
                         size="sm"
@@ -245,6 +267,13 @@ export default function AdminSchedulePage() {
         )}
         <AdminPager page={page} total={total} limit={20} onChange={setPage} disabled={loading} />
       </AdminSection>
+      {reassign && (
+        <AdminTeacherReassignment
+          target={reassign}
+          onClose={() => setReassign(null)}
+          onChanged={() => void load()}
+        />
+      )}
       <Modal
         open={Boolean(selected)}
         onClose={() => {

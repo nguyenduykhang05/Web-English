@@ -7,8 +7,12 @@ import type {
 import { AppError } from '../../../middleware/errorHandler.js';
 import { AuditLog } from '../../settings/models/auditLog.model.js';
 import { Coupon } from '../models/coupon.model.js';
-import { Course } from '../models/course.model.js';
+import { Course, type ICourseSyllabusUnit } from '../models/course.model.js';
 import { CoursePackage } from '../models/coursePackage.model.js';
+
+export type CourseUpsertPayload = CreateCourseInput & {
+  syllabusUnits?: ICourseSyllabusUnit[];
+};
 
 export async function listCourses(query: { goalType?: GoalType; includeUnpublished?: boolean }) {
   const filter: Record<string, unknown> = {};
@@ -28,6 +32,7 @@ export async function listCourses(query: { goalType?: GoalType; includeUnpublish
     goalType: course.goalType,
     targetCefrRange: course.targetCefrRange,
     syllabusOutline: course.syllabusOutline,
+    syllabusUnits: course.syllabusUnits ?? [],
     isPublished: course.isPublished,
     packages: packages
       .filter((pkg) => String(pkg.courseId) === String(course._id))
@@ -47,7 +52,7 @@ export async function listCourses(query: { goalType?: GoalType; includeUnpublish
   }));
 }
 
-export async function createCourse(input: CreateCourseInput, actor: { id: string; ip?: string }) {
+export async function createCourse(input: CourseUpsertPayload, actor: { id: string; ip?: string }) {
   const exists = await Course.findOne({ slug: input.slug });
   if (exists) {
     throw new AppError(409, 'COURSE_EXISTS', 'Course slug already exists');
@@ -66,7 +71,7 @@ export async function createCourse(input: CreateCourseInput, actor: { id: string
 
 export async function updateCourse(
   id: string,
-  input: Partial<CreateCourseInput>,
+  input: Partial<CourseUpsertPayload>,
   actor: { id: string; ip?: string },
 ) {
   if (input.isPublished && !await CoursePackage.exists({ courseId: id, isActive: true })) {

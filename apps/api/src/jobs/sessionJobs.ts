@@ -1,4 +1,7 @@
 import cron, { type ScheduledTask } from 'node-cron';
+import dayjs from 'dayjs';
+import utc from 'dayjs/plugin/utc.js';
+import timezone from 'dayjs/plugin/timezone.js';
 import { withTransaction } from '../config/db.js';
 import { Enrollment } from '../modules/enrollments/models/enrollment.model.js';
 import { releaseExpiredEnrollmentHolds } from '../modules/enrollments/services/exclusivity.helper.js';
@@ -7,13 +10,19 @@ import { type NotificationType } from '../modules/notifications/models/notificat
 import { notifyUser } from '../modules/notifications/services/notification.service.js';
 import { createQualityAlertIdempotent } from '../modules/quality/services/quality.service.js';
 import { SessionReport } from '../modules/reports/models/sessionReport.model.js';
+import { sendStudentProgressDigest } from '../modules/reports/services/report.service.js';
 import { Session } from '../modules/sessions/models/session.model.js';
 import { AuditLog } from '../modules/settings/models/auditLog.model.js';
 import { getBookingPolicies } from '../modules/settings/services/policy.service.js';
+import { getSmsProvider } from '../modules/sms/sms.provider.js';
+import { StudentProfile } from '../modules/students/models/studentProfile.model.js';
 import { User } from '../modules/users/models/user.model.js';
 import { emitToUser } from '../realtime/bus.js';
 import { endSession } from '../modules/sessions/services/classroom.service.js';
 import { expireLessonRequests } from '../modules/mentorship/services/mentorship.service.js';
+
+dayjs.extend(utc);
+dayjs.extend(timezone);
 
 /** Close attended lessons at their scheduled end; the booking debit is already in the ledger. */
 export async function runEndedSessionsJob(now = new Date()) {
@@ -78,13 +87,32 @@ export async function runSessionRemindersJob(now = new Date()): Promise<{
     const label = reminderLabel(offsetMin);
 
     for (const ses of upcoming) {
-      const recipients = [String(ses.studentId), String(ses.teacherId)];
-      for (const userId of recipients) {
+      const studentIdStr = String(ses.studentId);
+      const teacherIdStr = String(ses.teacherId);
+      const [users, studentProfile] = await Promise.all([
+        User.find({ _id: { $in: [ses.studentId, ses.teacherId] } })
+          .select('timezone phone fullName')
+          .lean(),
+        StudentProfile.findOne({ userId: ses.studentId }).select('isMinor guardian').lean(),
+      ]);
+      const userMap = new Map(users.map((u) => [String(u._id), u]));
+
+      for (const userId of [studentIdStr, teacherIdStr]) {
+        const isStudent = userId === studentIdStr;
+        const recipient = userMap.get(userId);
+        const tz = recipient?.timezone || 'Asia/Ho_Chi_Minh';
+        const localLabel = dayjs(ses.startAt).tz(tz).format('HH:mm DD/MM/YYYY');
+        const ccEmails =
+          isStudent && studentProfile?.guardian?.email
+            ? [studentProfile.guardian.email]
+            : undefined;
+
         const res = await notifyUser({
           userId,
           type,
           title: `Nhắc lịch học 1-1 trước ${label}`,
-          body: `Buổi học "${ses.title}" sẽ bắt đầu lúc ${ses.startAt.toISOString()}.`,
+          body: `Buổi học "${ses.title}" sẽ bắt đầu lúc ${localLabel} (giờ địa phương). Vui lòng chuẩn bị vào lớp đúng giờ.`,
+          ccEmails,
           dedupeKey: `reminder:${String(ses._id)}:${offsetMin}:${userId}`,
           referenceType: 'Session',
           referenceId: String(ses._id),
@@ -92,6 +120,21 @@ export async function runSessionRemindersJob(now = new Date()): Promise<{
         });
         if (res.created) {
           createdCount += 1;
+          if (offsetMin <= 120) {
+            const phones = new Set<string>();
+            if (recipient?.phone) phones.add(recipient.phone);
+            if (isStudent && studentProfile?.isMinor && studentProfile.guardian?.phone) {
+              phones.add(studentProfile.guardian.phone);
+            }
+            for (const phone of phones) {
+              await getSmsProvider()
+                .sendSms({
+                  to: phone,
+                  body: `[WebEnglish 1-1] Nhắc lịch trước ${label}: "${ses.title}" lúc ${localLabel}.`,
+                })
+                .catch(() => undefined);
+            }
+          }
           if (offsetMin <= policies.roomOpenBeforeMinutes) {
             emitToUser(userId, 'classroom:room-opened', {
               sessionId: String(ses._id),
@@ -387,7 +430,121 @@ export async function runExpiredEnrollmentsJob(now = new Date()): Promise<{
   };
 }
 
+/**
+ * Automatically reminds students (and guardians) when an active enrollment has <= 2 sessions left
+ * or expires within 7 days so their learning path is never interrupted.
+ */
+export async function runRenewalRemindersJob(now = new Date()): Promise<{
+  checked: number;
+  remindedCount: number;
+}> {
+  const activeEnrollments = await Enrollment.find({ status: 'active' })
+    .select('_id studentId purchasedSessions expiresAt')
+    .lean();
+
+  const weekKey = dayjs(now).format('YYYY-MM-DD');
+  const sevenDaysMs = 7 * 86_400_000;
+  let remindedCount = 0;
+
+  for (const enr of activeEnrollments) {
+    const [remaining, upcomingCount, profile] = await Promise.all([
+      getEnrollmentBalance(String(enr._id)),
+      Session.countDocuments({
+        enrollmentId: enr._id,
+        status: { $in: ['scheduled', 'in_progress'] },
+        isActive: true,
+      }),
+      StudentProfile.findOne({ userId: enr.studentId }).select('guardian').lean(),
+    ]);
+
+    const totalLeft = remaining + upcomingCount;
+    const ccEmails = profile?.guardian?.email ? [profile.guardian.email] : undefined;
+
+    if (totalLeft > 0 && totalLeft <= 2) {
+      const res = await notifyUser({
+        userId: String(enr.studentId),
+        type: 'system',
+        title: `Gói học sắp hết buổi (còn ${totalLeft} buổi)`,
+        body: `Gói học 1-1 của bạn hiện còn ${totalLeft} buổi học. Hãy gia hạn sớm để giữ lịch học ổn định với giáo viên.`,
+        ccEmails,
+        dedupeKey: `renewal:low-sessions:${String(enr._id)}:${totalLeft}`,
+        referenceType: 'Enrollment',
+        referenceId: String(enr._id),
+        sendEmail: true,
+      });
+      if (res.created) remindedCount += 1;
+    }
+
+    if (enr.expiresAt && enr.expiresAt > now && enr.expiresAt.getTime() - now.getTime() <= sevenDaysMs) {
+      const daysLeft = Math.max(1, Math.ceil((enr.expiresAt.getTime() - now.getTime()) / 86_400_000));
+      const res = await notifyUser({
+        userId: String(enr.studentId),
+        type: 'system',
+        title: `Gói học sắp hết hạn trong ${daysLeft} ngày`,
+        body: `Gói học 1-1 của bạn sẽ hết hạn vào ${dayjs(enr.expiresAt).tz('Asia/Ho_Chi_Minh').format('DD/MM/YYYY')}. Vui lòng sắp xếp hoàn thành các buổi còn lại hoặc gia hạn thêm.`,
+        ccEmails,
+        dedupeKey: `renewal:expiring:${String(enr._id)}:${weekKey.slice(0, 7)}`,
+        referenceType: 'Enrollment',
+        referenceId: String(enr._id),
+        sendEmail: true,
+      });
+      if (res.created) remindedCount += 1;
+    }
+  }
+
+  return { checked: activeEnrollments.length, remindedCount };
+}
+
+/**
+ * Sends idempotent weekly progress digests for students who completed >= 1 session in the last 7 days.
+ */
+export async function runWeeklyProgressDigestJob(now = new Date()): Promise<{
+  sentCount: number;
+}> {
+  const sevenDaysAgo = new Date(now.getTime() - 7 * 86_400_000);
+  const recentStudentIds = await Session.distinct('studentId', {
+    status: 'completed',
+    endedAt: { $gte: sevenDaysAgo },
+  });
+
+  const weekBucket = dayjs(now).startOf('week').format('YYYY-MM-DD');
+  let sentCount = 0;
+
+  for (const sid of recentStudentIds) {
+    const studentId = String(sid);
+    try {
+      const res = await sendStudentProgressDigest(
+        studentId,
+        7,
+        { id: studentId, role: 'admin' },
+        `weekly-digest:${studentId}:${weekBucket}`,
+      );
+      if (res.sent) sentCount += 1;
+    } catch {
+      // Skip individual failures without halting batch
+    }
+  }
+
+  return { sentCount };
+}
+
 export function startBackgroundJobs(): ScheduledTask {
+  cron.schedule('0 */6 * * *', async () => {
+    try {
+      await runRenewalRemindersJob();
+    } catch (err) {
+      console.error('Renewal reminder job failed:', err);
+    }
+  });
+
+  cron.schedule('0 20 * * 0', async () => {
+    try {
+      await runWeeklyProgressDigestJob();
+    } catch (err) {
+      console.error('Weekly progress digest job failed:', err);
+    }
+  });
+
   return cron.schedule('* * * * *', async () => {
     try {
       await runSessionRemindersJob();

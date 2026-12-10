@@ -1,10 +1,12 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import {
   ArrowRight,
   BookmarkPlus,
   Check,
   ExternalLink,
   FileImage,
+  Mic,
+  MicOff,
   Search,
   Sparkles,
   Volume2,
@@ -23,7 +25,21 @@ import { Badge, ProposedAIBadge } from '@/components/ui/Badge';
 import { ErrorNotice } from '@/components/ui/States';
 import { cn } from '@/lib/utils';
 
-type ActiveTool = 'w2' | 'w1' | 'lookup' | null;
+type ActiveTool = 'speaking' | 'w2' | 'w1' | 'lookup' | null;
+
+interface AiSpeakingAssessmentDto {
+  id: string;
+  status: 'proposed';
+  summary: string;
+  result?: {
+    suggestedBand?: number;
+    fluency?: number;
+    pronunciation?: number;
+    lexicalResource?: number;
+    grammarAccuracy?: number;
+    drillSuggestions?: string[];
+  };
+}
 
 interface AiWritingAssessmentDto {
   id: string;
@@ -59,6 +75,17 @@ export default function StudentToolsPage({
   const [consentSaving, setConsentSaving] = useState(false);
   const [writingResult, setWritingResult] = useState<AiWritingAssessmentDto | null>(null);
 
+  // Speaking AI assessment state
+  const [speakingPrompt, setSpeakingPrompt] = useState(
+    'Describe a place you enjoy visiting to relax and explain why you like going there.',
+  );
+  const [speakingTranscript, setSpeakingTranscript] = useState('');
+  const [speakingRecording, setSpeakingRecording] = useState(false);
+  const [speakingLoading, setSpeakingLoading] = useState(false);
+  const [speakingError, setSpeakingError] = useState('');
+  const [speakingResult, setSpeakingResult] = useState<AiSpeakingAssessmentDto | null>(null);
+  const recognitionRef = useRef<{ stop: () => void } | null>(null);
+
   // Dictionary Lookup state
   const [queryWord, setQueryWord] = useState('');
   const [lookupLoading, setLookupLoading] = useState(false);
@@ -70,8 +97,85 @@ export default function StudentToolsPage({
   const selectTool = (tool: Exclude<ActiveTool, null>) => {
     setActiveTool(tool);
     setWritingError('');
+    setSpeakingError('');
     setNeedsConsent(false);
     setWritingResult(null);
+    setSpeakingResult(null);
+  };
+
+  const toggleSpeakingMic = () => {
+    if (speakingRecording && recognitionRef.current) {
+      recognitionRef.current.stop();
+      setSpeakingRecording(false);
+      return;
+    }
+    type SpeechRecCtor = new () => {
+      lang: string;
+      continuous: boolean;
+      interimResults: boolean;
+      onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+      onerror: () => void;
+      onend: () => void;
+      start: () => void;
+      stop: () => void;
+    };
+    const w = window as unknown as {
+      SpeechRecognition?: SpeechRecCtor;
+      webkitSpeechRecognition?: SpeechRecCtor;
+    };
+    const Ctor = w.SpeechRecognition || w.webkitSpeechRecognition;
+    if (!Ctor) {
+      setSpeakingError(
+        'Trình duyệt hiện tại chưa hỗ trợ nhận diện giọng nói trực tiếp. Bạn có thể gõ hoặc dán đoạn câu trả lời tiếng Anh vào ô bên dưới để AI chấm điểm.',
+      );
+      return;
+    }
+    setSpeakingError('');
+    const rec = new Ctor();
+    rec.lang = 'en-US';
+    rec.continuous = true;
+    rec.interimResults = false;
+    rec.onresult = (event) => {
+      const parts: string[] = [];
+      for (let i = 0; i < event.results.length; i += 1) {
+        const piece = event.results[i]?.[0]?.transcript;
+        if (piece) parts.push(piece.trim());
+      }
+      if (parts.length > 0) {
+        setSpeakingTranscript((prev) => `${prev ? `${prev} ` : ''}${parts.join(' ')}`.trim());
+      }
+    };
+    rec.onerror = () => {
+      setSpeakingRecording(false);
+    };
+    rec.onend = () => {
+      setSpeakingRecording(false);
+    };
+    recognitionRef.current = rec;
+    setSpeakingRecording(true);
+    rec.start();
+  };
+
+  const runSpeakingAssessment = async () => {
+    setSpeakingLoading(true);
+    setSpeakingError('');
+    setNeedsConsent(false);
+    setSpeakingResult(null);
+    const res = await apiJson<AiSpeakingAssessmentDto>('/api/v1/ai/speaking-assessment', {
+      method: 'POST',
+      body: JSON.stringify({
+        promptText: speakingPrompt.trim(),
+        transcriptText: speakingTranscript.trim(),
+        targetBand: targetBand.trim() || undefined,
+      }),
+    });
+    setSpeakingLoading(false);
+    if (!res.ok) {
+      if (res.status === 403) setNeedsConsent(true);
+      setSpeakingError(res.message || 'Không thể chấm Speaking lúc này');
+      return;
+    }
+    setSpeakingResult(res.data);
   };
 
   const runWritingAssessment = async (mode: 'w1' | 'w2') => {
@@ -125,6 +229,8 @@ export default function StudentToolsPage({
     setWritingError('');
     if (activeTool === 'w1' || activeTool === 'w2') {
       await runWritingAssessment(activeTool);
+    } else if (activeTool === 'speaking') {
+      await runSpeakingAssessment();
     }
   };
 
@@ -190,6 +296,13 @@ export default function StudentToolsPage({
       <div className="grid gap-3">
         {[
           {
+            id: 'speaking' as const,
+            badge: 'SP',
+            title: 'Luyện Nói & Chấm Speaking bằng AI',
+            desc: 'Thu âm câu trả lời bằng micro (hoặc nhập bản ghi lời nói) để AI đánh giá trôi chảy, phát âm, từ vựng và gợi ý bài luyện.',
+            tag: 'AI đề xuất · Chờ giáo viên duyệt',
+          },
+          {
             id: 'w2' as const,
             badge: 'W2',
             title: 'Chấm IELTS Writing Task 2',
@@ -250,6 +363,147 @@ export default function StudentToolsPage({
           );
         })}
       </div>
+
+      {activeTool === 'speaking' && (
+        <Panel className="workspace-panel space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-extrabold text-ink">Luyện Nói &amp; Chấm Speaking bằng AI</h2>
+              <p className="text-xs text-ink-secondary mt-0.5">
+                Bấm nút Micro để nói tiếng Anh trực tiếp hoặc nhập câu trả lời, sau đó nhận đánh giá chi tiết 4 tiêu chí.
+              </p>
+            </div>
+            <ProposedAIBadge />
+          </div>
+
+          {speakingError && <ErrorNotice message={speakingError} />}
+          {needsConsent && (
+            <div className="p-3.5 rounded-xl border border-amber-500/35 bg-amber-500/10 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <span className="text-ink">
+                Tài khoản cần bật đồng thuận xử lý AI để chấm bài nói tự động.
+              </span>
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                disabled={consentSaving}
+                onClick={() => void handleEnableAiConsent()}
+              >
+                {consentSaving ? 'Đang kích hoạt...' : 'Đồng ý & Chấm ngay'}
+              </Button>
+            </div>
+          )}
+
+          <div className="space-y-3">
+            <div>
+              <label className="block text-xs font-semibold text-ink mb-1" htmlFor="sp-prompt">
+                Chủ đề / Câu hỏi luyện nói
+              </label>
+              <input
+                id="sp-prompt"
+                type="text"
+                value={speakingPrompt}
+                onChange={(e) => setSpeakingPrompt(e.target.value)}
+                className="w-full px-3.5 py-2 rounded-xl border border-hairline bg-subtle text-sm text-ink focus:outline-none focus:border-accent"
+              />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label className="text-xs font-semibold text-ink" htmlFor="sp-transcript">
+                  Nội dung câu trả lời tiếng Anh của bạn
+                </label>
+                <Button
+                  type="button"
+                  variant={speakingRecording ? 'danger' : 'secondary'}
+                  size="sm"
+                  onClick={toggleSpeakingMic}
+                >
+                  {speakingRecording ? <MicOff size={14} /> : <Mic size={14} />}
+                  <span>{speakingRecording ? 'Dừng thu âm' : 'Nói qua Micro'}</span>
+                </Button>
+              </div>
+              <textarea
+                id="sp-transcript"
+                rows={5}
+                value={speakingTranscript}
+                onChange={(e) => setSpeakingTranscript(e.target.value)}
+                placeholder="Bấm 'Nói qua Micro' hoặc gõ câu trả lời tiếng Anh (tối thiểu 10 ký tự)..."
+                lang="en"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-hairline bg-subtle text-sm text-ink focus:outline-none focus:border-accent"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-xs text-ink-secondary">
+                <span>Band mục tiêu:</span>
+                <input
+                  type="text"
+                  value={targetBand}
+                  onChange={(e) => setTargetBand(e.target.value)}
+                  className="w-20 px-2.5 py-1 rounded-lg border border-hairline bg-subtle text-xs text-ink"
+                />
+              </div>
+              <Button
+                type="button"
+                variant="primary"
+                disabled={
+                  speakingLoading ||
+                  speakingPrompt.trim().length < 5 ||
+                  speakingTranscript.trim().length < 10
+                }
+                onClick={() => void runSpeakingAssessment()}
+              >
+                <Sparkles size={15} />
+                <span>{speakingLoading ? 'Đang chấm Speaking...' : 'Chấm bài nói bằng AI'}</span>
+              </Button>
+            </div>
+          </div>
+
+          {speakingResult && (
+            <div className="p-4 rounded-2xl border border-accent-border bg-accent-soft space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <strong className="text-sm font-extrabold text-ink">
+                  Đề xuất đánh giá Speaking
+                </strong>
+                {typeof speakingResult.result?.suggestedBand === 'number' && (
+                  <Badge tone="proposed">
+                    Band ước tính {speakingResult.result.suggestedBand}
+                  </Badge>
+                )}
+              </div>
+              <p className="text-sm text-ink-secondary">{speakingResult.summary}</p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {[
+                  { label: 'Độ trôi chảy (Fluency)', value: speakingResult.result?.fluency },
+                  { label: 'Phát âm (Pronunciation)', value: speakingResult.result?.pronunciation },
+                  { label: 'Từ vựng (Lexical)', value: speakingResult.result?.lexicalResource },
+                  { label: 'Ngữ pháp (Grammar)', value: speakingResult.result?.grammarAccuracy },
+                ].map((c) => (
+                  <div
+                    key={c.label}
+                    className="p-2.5 rounded-xl bg-surface border border-hairline flex items-center justify-between text-xs"
+                  >
+                    <span className="text-ink-secondary">{c.label}</span>
+                    <strong className="text-ink font-extrabold">{c.value ?? '—'}</strong>
+                  </div>
+                ))}
+              </div>
+              {speakingResult.result?.drillSuggestions &&
+                speakingResult.result.drillSuggestions.length > 0 && (
+                  <div className="space-y-1 text-xs">
+                    <strong className="text-ink">Bài luyện gợi ý trước buổi 1-1 tới:</strong>
+                    <ul className="list-disc pl-5 text-ink-secondary space-y-0.5">
+                      {speakingResult.result.drillSuggestions.map((d) => (
+                        <li key={d}>{d}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+            </div>
+          )}
+        </Panel>
+      )}
 
       {(activeTool === 'w1' || activeTool === 'w2') && (
         <Panel className="workspace-panel space-y-4">

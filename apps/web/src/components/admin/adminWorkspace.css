@@ -1438,6 +1438,79 @@
   color: var(--admin-accent-text);
   flex-shrink: 0;
 }
+.admin-syllabus-unit {
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  padding: 6px 0 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 17px;
+  min-width: 0;
+}
+.admin-syllabus-unit > legend {
+  font-size: 15px;
+  font-weight: 600;
+  margin-bottom: 15px;
+  color: var(--admin-accent-text);
+}
+.admin-integration-status {
+  padding: 23px 28px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  border-bottom: 1px solid var(--border);
+}
+.admin-integration-status h2 {
+  font-size: 15px;
+  margin: 0;
+}
+.admin-integration-status p {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-top: 5px;
+  overflow-wrap: anywhere;
+}
+.admin-bank-connection {
+  margin-top: 28px;
+  border-top: 1px solid var(--border);
+  padding-top: 20px;
+}
+.admin-bank-connection > summary {
+  cursor: pointer;
+}
+.admin-bank-connection > p {
+  margin-block: 15px;
+}
+.admin-operating-analytics {
+  border-bottom: 1px solid var(--border);
+}
+.admin-operating-analytics > dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 22px;
+  margin: 0;
+  padding: 22px 28px;
+}
+.admin-operating-analytics > dl > div {
+  flex: 1;
+  min-width: 130px;
+}
+.admin-operating-analytics dt {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.admin-operating-analytics dd {
+  font-size: 19px;
+  font-weight: 500;
+  color: var(--text-primary);
+  margin: 7px 0 0;
+}
+.admin-operating-analytics details > summary {
+  cursor: pointer;
+  padding: 0 28px 20px;
+}
 .admin-page[data-admin-area='enrollments'] .admin-table td.admin-number {
   font-size: 16px;
   font-weight: 550;

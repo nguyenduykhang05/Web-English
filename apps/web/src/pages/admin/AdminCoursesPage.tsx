@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
 import { CreateCourseDialog } from '@/components/ui/CreateCourseDialog';
 import { ErrorNotice, LoadingSkeleton } from '@/components/ui/States';
+import { AdminSyllabusEditor } from '@/components/admin/AdminSyllabusEditor';
 import {
   AdminPage,
   AdminSection,
@@ -38,6 +39,7 @@ const blankPackage = {
 
 export default function AdminCoursesPage() {
   const [courses, setCourses] = useState<ApiCourseDto[]>([]);
+  const [syllabusCourse, setSyllabusCourse] = useState<ApiCourseDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [params, setParams] = useSearchParams();
@@ -265,6 +267,13 @@ export default function AdminCoursesPage() {
                         <Button
                           variant="secondary"
                           size="sm"
+                          onClick={() => setSyllabusCourse(course)}
+                        >
+                          Giáo trình
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          size="sm"
                           onClick={() => {
                             setEditingCourse(course);
                             setCourseTitle(course.title);
@@ -351,6 +360,13 @@ export default function AdminCoursesPage() {
           void load();
         }}
       />
+      {syllabusCourse && (
+        <AdminSyllabusEditor
+          course={syllabusCourse}
+          onClose={() => setSyllabusCourse(null)}
+          onSaved={() => void load()}
+        />
+      )}
       <Modal
         open={Boolean(editingCourse)}
         onClose={() => {

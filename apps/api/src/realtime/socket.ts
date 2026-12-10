@@ -140,6 +140,21 @@ export function attachSocketServer(httpServer: HttpServer): Server {
     return Array.from(participantMap.values());
   }
 
+  async function emitToOtherUsersInRoom(
+    room: string,
+    excludeUserId: string,
+    event: string,
+    payload: unknown,
+  ) {
+    const socketsInRoom = await io.in(room).fetchSockets();
+    for (const s of socketsInRoom) {
+      const targetUser = (s.data as { user?: SocketUserData }).user;
+      if (targetUser && targetUser.id !== excludeUserId) {
+        s.emit(event, payload);
+      }
+    }
+  }
+
   io.on('connection', (socket) => {
     const user = getSocketUser(socket);
     if (!user) {
@@ -187,15 +202,17 @@ export function attachSocketServer(httpServer: HttpServer): Server {
             sessionId: payload.sessionId,
             participants,
           });
-          socket.to(room).emit('classroom:participant-joined', {
-            userId: user.id,
-            role: user.role,
-            fullName: user.fullName,
-            micOn: user.micOn ?? true,
-            camOn: user.camOn ?? true,
-            sharingScreen: user.sharingScreen ?? false,
-            handRaised: user.handRaised ?? false,
-          });
+          if (!alreadyInRoom) {
+            await emitToOtherUsersInRoom(room, user.id, 'classroom:participant-joined', {
+              userId: user.id,
+              role: user.role,
+              fullName: user.fullName,
+              micOn: user.micOn ?? true,
+              camOn: user.camOn ?? true,
+              sharingScreen: user.sharingScreen ?? false,
+              handRaised: user.handRaised ?? false,
+            });
+          }
           io.to(`user:${state.studentId}`)
             .to(`user:${state.teacherId}`)
             .emit('classroom:presence-changed', {
@@ -345,18 +362,23 @@ export function attachSocketServer(httpServer: HttpServer): Server {
 
     socket.on(
       'classroom:webrtc:signal',
-      (payload: { sessionId?: string; signal?: Record<string, unknown> }) => {
+      async (payload: { sessionId?: string; signal?: Record<string, unknown> }) => {
         if (!payload?.sessionId || !payload.signal || user.activeSessionId !== payload.sessionId) {
           return;
         }
-        // Blind relay: server never parses or logs SDP / ICE payloads
-        socket.to(`classroom:${payload.sessionId}`).emit('classroom:webrtc:signal', {
-          sessionId: payload.sessionId,
-          fromUserId: user.id,
-          fromRole: user.role,
-          fromName: user.fullName,
-          signal: payload.signal,
-        });
+        // Blind relay strictly to the opposite participant (never echo to another tab of the same user)
+        await emitToOtherUsersInRoom(
+          `classroom:${payload.sessionId}`,
+          user.id,
+          'classroom:webrtc:signal',
+          {
+            sessionId: payload.sessionId,
+            fromUserId: user.id,
+            fromRole: user.role,
+            fromName: user.fullName,
+            signal: payload.signal,
+          },
+        );
       },
     );
 
@@ -373,14 +395,19 @@ export function attachSocketServer(httpServer: HttpServer): Server {
       },
     );
 
-    socket.on('classroom:webrtc:bye', (payload: { sessionId?: string }) => {
+    socket.on('classroom:webrtc:bye', async (payload: { sessionId?: string }) => {
       if (!payload?.sessionId || user.activeSessionId !== payload.sessionId) return;
-      socket.to(`classroom:${payload.sessionId}`).emit('classroom:webrtc:bye', {
-        sessionId: payload.sessionId,
-        fromUserId: user.id,
-        fromRole: user.role,
-        fromName: user.fullName,
-      });
+      await emitToOtherUsersInRoom(
+        `classroom:${payload.sessionId}`,
+        user.id,
+        'classroom:webrtc:bye',
+        {
+          sessionId: payload.sessionId,
+          fromUserId: user.id,
+          fromRole: user.role,
+          fromName: user.fullName,
+        },
+      );
     });
 
     socket.on(
@@ -465,15 +492,18 @@ export function attachSocketServer(httpServer: HttpServer): Server {
     socket.on('disconnect', async () => {
       if (user.activeSessionId) {
         const room = `classroom:${user.activeSessionId}`;
-        void recordClassroomLeave(user.activeSessionId, { id: user.id, role: user.role }).catch(
-          () => undefined,
-        );
-        socket.to(room).emit('classroom:participant-left', {
-          userId: user.id,
-          role: user.role,
-          fullName: user.fullName,
-        });
         const participants = await collectRoomParticipants(room);
+        const stillInRoom = participants.some((p) => p.userId === user.id);
+        if (!stillInRoom) {
+          void recordClassroomLeave(user.activeSessionId, { id: user.id, role: user.role }).catch(
+            () => undefined,
+          );
+          await emitToOtherUsersInRoom(room, user.id, 'classroom:participant-left', {
+            userId: user.id,
+            role: user.role,
+            fullName: user.fullName,
+          });
+        }
         io.to(room).emit('classroom:participants', {
           sessionId: user.activeSessionId,
           participants,

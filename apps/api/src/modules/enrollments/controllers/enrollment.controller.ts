@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
+import { z } from 'zod';
 import {
   AutoScheduleEnrollmentSchema,
   ConfirmManualPaymentSchema,
@@ -14,9 +15,11 @@ import {
   confirmManualPayment,
   createEnrollmentWithInvoice,
   freezeEnrollment,
+  handleBankTransferWebhook,
   handleVnpayIpn,
   listEnrollmentsForActor,
   listInvoicesAndPayments,
+  reassignEnrollmentTeacher,
   refundInvoiceOrEnrollment,
   previewInvoiceRefund,
   submitInvoicePaymentProof,
@@ -25,8 +28,17 @@ import {
 import { matchTeachersForStudent } from '../services/matching.service.js';
 
 export async function previewRefundController(req: Request, res: Response, next: NextFunction) {
-  try { res.json({ data: await previewInvoiceRefund(req.params.id) }); } catch (error) { next(error); }
+  try {
+    res.json({ data: await previewInvoiceRefund(req.params.id) });
+  } catch (error) {
+    next(error);
+  }
 }
+const ReassignEnrollmentTeacherSchema = z.object({
+  teacherId: z.string().trim().min(1),
+  transferFutureSessions: z.boolean().optional(),
+  reason: z.string().trim().max(300).optional(),
+});
 
 export async function listEnrollmentsController(req: Request, res: Response, next: NextFunction) {
   try {
@@ -171,7 +183,11 @@ export async function autoScheduleEnrollmentController(
   }
 }
 
-export async function unfreezeEnrollmentController(req: Request, res: Response, next: NextFunction) {
+export async function unfreezeEnrollmentController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
   try {
     if (!req.user) throw new AppError(401, 'UNAUTHORIZED', 'Unauthorized');
     const data = await unfreezeEnrollment(req.params.id, {
@@ -198,6 +214,43 @@ export async function cancelPendingEnrollmentController(
       ip: req.ip,
     });
     res.json({ data });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function reassignEnrollmentTeacherController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    if (!req.user) throw new AppError(401, 'UNAUTHORIZED', 'Unauthorized');
+    const body = ReassignEnrollmentTeacherSchema.parse(req.body);
+    const data = await reassignEnrollmentTeacher(req.params.id, body, {
+      id: req.user.id,
+      role: req.user.role,
+      ip: req.ip,
+    });
+    res.json({ data });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function bankWebhookController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const headerSecret =
+      (typeof req.headers['x-webhook-secret'] === 'string'
+        ? req.headers['x-webhook-secret']
+        : undefined) ??
+      (typeof req.headers.authorization === 'string' ? req.headers.authorization : undefined);
+    const data = await handleBankTransferWebhook(
+      (req.body ?? {}) as Record<string, unknown>,
+      headerSecret,
+      req.ip,
+    );
+    res.status(200).json({ data });
   } catch (err) {
     next(err);
   }
