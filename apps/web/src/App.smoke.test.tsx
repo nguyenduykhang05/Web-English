@@ -77,7 +77,7 @@ describe('Honest workspace rendering before application data arrives', () => {
     expect(courseHtml).toContain('Khóa học &amp; Lộ trình');
     expect(courseHtml).not.toContain('Cúp Sao Vàng');
     const reviewHtml = render(<GrammarRoadmapPage />);
-    expect(reviewHtml).toContain('Thẻ từ SRS');
+    expect(reviewHtml).toContain('Thẻ từ vựng');
     expect(reviewHtml).toContain('Ngữ pháp');
     expect(reviewHtml).toContain('Từ vựng chủ đề');
     expect(reviewHtml).toContain('Từ vựng CEFR');

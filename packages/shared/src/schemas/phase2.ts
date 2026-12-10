@@ -3,6 +3,7 @@ import { MeetingProviderEnum, SessionStatusEnum } from '../enums.js';
 
 export const GetSlotsQuerySchema = z.object({
   teacherId: z.string().trim().min(1),
+  studentId: z.string().trim().min(1).optional(),
   from: z.string().datetime().optional(),
   days: z.coerce.number().int().min(1).max(30).default(7),
   durationMinutes: z.coerce.number().int().min(15).max(120).default(45),
@@ -54,6 +55,7 @@ export const UpdateMeetingLinkSchema = z.object({
 });
 
 export const ListSessionsQuerySchema = z.object({
+  studentId: z.string().trim().regex(/^[a-f\d]{24}$/i).optional(),
   q: z.string().trim().max(100).optional(),
   view: z.enum(['upcoming', 'history', 'all']).optional(),
   status: SessionStatusEnum.optional(),

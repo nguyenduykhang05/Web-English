@@ -36,6 +36,7 @@ const TeacherReportsPage = lazy(() =>
 const TeacherEarningsPage = lazy(() =>
   import('./pages/teacher/TeacherReportsPage').then((m) => ({ default: m.TeacherEarningsPage })),
 );
+const TeacherFinalReviewPage = lazy(() => import('./pages/teacher/TeacherFinalReviewPage'));
 
 const AdminDashboardPage = lazy(() => import('./pages/admin/AdminDashboardPage'));
 const AdminStudentsPage = lazy(() => import('./pages/admin/AdminStudentsPage'));
@@ -44,6 +45,9 @@ const AdminSchedulePage = lazy(() => import('./pages/admin/AdminSchedulePage'));
 const AdminPlacementPage = lazy(() => import('./pages/admin/AdminPlacementPage'));
 const AdminEnrollmentsPage = lazy(() => import('./pages/admin/AdminEnrollmentsPage'));
 const AdminCoursesPage = lazy(() => import('./pages/admin/AdminCoursesPage'));
+const AdminQualityPage = lazy(() => import('./pages/admin/AdminQualityPage'));
+const AdminAutomationPage = lazy(() => import('./pages/admin/AdminAutomationPage'));
+const AdminAiPage = lazy(() => import('./pages/admin/AdminAiPage'));
 const AdminSettingsPage = lazy(() => import('./pages/admin/AdminSettingsPage'));
 
 const ClassroomPage = lazy(() => import('./pages/classroom/ClassroomPage'));
@@ -154,6 +158,7 @@ export default function App() {
             <Route path="availability" element={<TeacherAvailabilityPage />} />
             <Route path="students" element={<TeacherStudentsPage />} />
             <Route path="reports" element={<TeacherReportsPage />} />
+            <Route path="final-review" element={<TeacherFinalReviewPage />} />
             <Route path="earnings" element={<TeacherEarningsPage />} />
           </Route>
 
@@ -166,6 +171,9 @@ export default function App() {
             <Route path="courses" element={<AdminCoursesPage />} />
             <Route path="enrollments" element={<AdminEnrollmentsPage />} />
             <Route path="placement" element={<AdminPlacementPage />} />
+            <Route path="quality" element={<AdminQualityPage />} />
+            <Route path="automation" element={<AdminAutomationPage />} />
+            <Route path="ai" element={<AdminAiPage />} />
             <Route path="settings" element={<AdminSettingsPage />} />
           </Route>
 

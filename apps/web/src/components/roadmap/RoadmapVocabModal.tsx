@@ -390,7 +390,7 @@ export function RoadmapVocabModal({
             )}
 
             <p className="text-center text-xs text-ink-muted pointer-events-none">
-              {flipped ? 'Bấm vùng trống để lật lại' : 'Bấm thẻ hoặc nhấn Space để xem đáp án'}
+              {flipped ? 'Bấm để lật lại' : 'Bấm để xem đáp án'}
             </p>
           </div>
 
@@ -398,7 +398,7 @@ export function RoadmapVocabModal({
             {!flipped && (
               <p className="flex items-center justify-center gap-1.5 text-xs text-ink-muted">
                 <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Lật thẻ (Space) để mở khóa đánh giá SRS</span>
+                <span>Lật thẻ để đánh giá mức độ nhớ</span>
               </p>
             )}
             <div className={cn('grid grid-cols-2 sm:grid-cols-4 gap-2', !flipped && 'opacity-55')}>

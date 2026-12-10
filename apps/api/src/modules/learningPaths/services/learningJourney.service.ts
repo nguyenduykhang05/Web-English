@@ -21,6 +21,9 @@ export async function getLearningJourney(studentId: string) {
   const completedLevelTest = await LevelAttempt.exists({ studentId, status: 'submitted' });
   const placementDone = profile?.placementStatus === 'graded' || placement?.status === 'graded' || Boolean(completedLevelTest);
   const pathApproved = path?.milestones.some((m) => m.status !== 'proposed' && m.status !== 'rejected');
+  const continuingApprovedPlan = enrollment?.status === 'active' && !pathApproved && Boolean(path && await LearningPath.exists({
+    studentId, _id: { $ne: path._id }, 'milestones.status': { $in: ['pending', 'in_progress', 'completed'] },
+  }));
   let currentExam = exam;
   if (exam && enrollment) {
     if (exam.enrollmentId) {
@@ -38,14 +41,19 @@ export async function getLearningJourney(studentId: string) {
   if (!placementDone && placement) {
     title = placement.status === 'assigned' ? 'Giáo viên đang chấm bài đầu vào' : 'Chờ phân công giáo viên chấm';
     description = 'Bài nộp đã được ghi nhận. Bạn sẽ nhận thông báo khi có kết quả.';
-  } else if (placementDone && !path && !profile?.goal?.targetScore) {
+  } else if (placementDone && !path && !profile?.goal?.targetScore && !enrollment && !currentExam) {
     stage = 1; title = 'Chọn mục tiêu để lập lộ trình';
     href = '/student/path?tab=goal';
     description = 'Đã có kết quả đầu vào. Hãy chọn mức mục tiêu trong hồ sơ để lập kế hoạch học phù hợp.';
-  } else if (placementDone && !pathApproved) {
-    stage = 1; title = 'Chờ giáo viên phê duyệt lộ trình';
-    href = '/student/path?tab=roadmap';
-    description = 'Kết quả đầu vào đã có. Các chặng đề xuất cần được giáo viên xác nhận trước khi áp dụng.';
+  } else if (placementDone && !pathApproved && !continuingApprovedPlan && (Boolean(path) || (!enrollment && !currentExam))) {
+    stage = 1;
+    href = '/student/path?tab=plan';
+    title = path
+      ? 'Lộ trình đề xuất đang chờ giáo viên xác nhận'
+      : 'Chờ giáo viên lập & duyệt lộ trình';
+    description = path
+      ? 'Hệ thống đã tạo lộ trình đề xuất theo trình độ của bạn. Giáo viên sẽ xác nhận các chặng học trước khi áp dụng.'
+      : 'Kết quả đầu vào đã có. Giáo viên sẽ xác nhận lộ trình cá nhân hóa cho bạn.';
   } else if (placementDone && pathApproved && !enrollment && !currentExam) {
     stage = 2; title = 'Chọn gói học và hoàn tất học phí'; href = '/student/billing';
     description = 'Số buổi học được cộng sau khi thanh toán được xác nhận.';
@@ -61,9 +69,14 @@ export async function getLearningJourney(studentId: string) {
   } else if (isActivelyStudying) {
     stage = 3; href = '/student/booking';
     title = upcoming ? 'Chuẩn bị cho buổi học sắp tới' : 'Đặt buổi học tiếp theo';
+    const upcomingTitle = upcoming
+      ? /^buổi\s/i.test(upcoming.title.trim())
+        ? upcoming.title.trim()
+        : `Buổi ${upcoming.title.trim()}`
+      : '';
     description = upcoming
-      ? `Buổi ${upcoming.title} đã được xếp lịch. Hoàn thành bài tập trước buổi học.`
-      : `Bạn có ${balance} buổi trong sổ buổi học. Chọn thời gian phù hợp với giáo viên.`;
+      ? `${upcomingTitle} đã được xếp lịch. Hoàn thành bài tập trước buổi học.`
+      : `Bạn còn ${balance} buổi học. Chọn khung giờ phù hợp với giáo viên.`;
   } else if (currentExam?.status === 'assigned') {
     stage = 4; title = 'Làm bài kiểm tra cuối khóa';
     description = `Giáo viên đã giao ${currentExam.title}. Xem yêu cầu và hoàn thành bài thi trong mục bài kiểm tra.`;

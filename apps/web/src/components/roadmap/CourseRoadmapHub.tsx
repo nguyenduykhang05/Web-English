@@ -623,12 +623,8 @@ export function CourseRoadmapHub() {
                   {selectedLevel.name} ({selectedLevel.rangeLabel})
                 </h2>
                 <p>
-                  {selectedLevel.sessionsCount} buổi học 1-1 · {selectedLevel.durationLabel} ·{' '}
-                  {isLevelPassed
-                    ? 'Đã vượt qua trình độ này'
-                    : isCurrentLevelUnlocked
-                      ? 'Đang mở khóa theo gói hiện tại'
-                      : 'Chưa mở khóa — Đăng ký để học'}
+                  {selectedLevel.sessionsCount} buổi học 1-1 · {selectedLevel.durationLabel}
+                  {isLevelPassed ? ' · Đã hoàn thành' : ''}
                 </p>
               </div>
             </div>
@@ -653,8 +649,10 @@ export function CourseRoadmapHub() {
                       </span>
                     </div>
                     <p>
-                      GV: <strong>{activeEnrollment.teacherName ?? 'Đã phân công'}</strong> ·{' '}
-                      {activeEnrollment.durationMinutes ?? 45} phút/buổi
+                      <span className="whitespace-nowrap">
+                        GV: <strong>{activeEnrollment.teacherName ?? 'Đã phân công'}</strong>
+                      </span>{' '}
+                      · {activeEnrollment.durationMinutes ?? 45} phút/buổi
                       {activeEnrollment.expiresAt
                         ? ` · Hạn ${formatDateVi(activeEnrollment.expiresAt)}`
                         : ''}
@@ -716,7 +714,6 @@ export function CourseRoadmapHub() {
                           <span className="ff-bypass-pill">Ưu đãi đến -{maxDiscountForTrack}%</span>
                         )}
                       </div>
-                      <p>Mở khóa toàn bộ chặng, tự xếp lịch sẵn và đổi giờ linh hoạt.</p>
                     </div>
                   </div>
 

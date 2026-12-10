@@ -155,6 +155,29 @@ describe('Customer learning journey and official assessment integrity', () => {
     }
   });
 
+  it('edits a teacher plan while preserving learning history and the evidence gate for completion', async () => {
+    const milestones = buildPersonalizedMilestones({ scores, goal: 'ielts', currentCefr: 'B1', targetCefr: 'B2', totalSessions: 12 });
+    milestones[0].status = 'completed';
+    milestones[0].completedSessions = 1;
+    const path = await LearningPath.create({ studentId: student.id, goalType: 'ielts', targetCefr: 'B2', title: 'Reviewed IELTS plan', milestones });
+    const update = (items: typeof milestones, user = teacher) => request(app)
+      .put(`/api/v1/learning-paths/${path.id}/plan`).set('Authorization', auth(user)).send({ milestones: items, notifyStudent: false });
+    expect((await update(milestones, outsider)).status).toBe(403);
+    expect((await update(milestones, student)).status).toBe(403);
+    expect((await update(milestones.slice(1))).body.error.code).toBe('LEARNING_HISTORY_REQUIRED');
+    const forged = milestones.map((item, index) => index === 1 ? { ...item, status: 'completed' as const } : item);
+    expect((await update(forged)).body.error.code).toBe('EVIDENCE_REQUIRED');
+    expect((await update([milestones[0], milestones[0]])).body.error.code).toBe('DUPLICATE_MILESTONE');
+    const adjusted = milestones.map((item, index) => index === 1 ? { ...item, plannedSessions: item.plannedSessions + 1 } : item);
+    const response = await update(adjusted);
+    expect(response.status, JSON.stringify(response.body)).toBe(200);
+    const saved = await LearningPath.findById(path._id).lean();
+    expect(saved?.milestones[0]).toMatchObject({ id: milestones[0].id, status: 'completed', completedSessions: 1 });
+    expect(saved?.milestones[1].plannedSessions).toBe(adjusted[1].plannedSessions);
+    expect(await AuditLog.countDocuments({ action: 'learning_path.plan_updated' })).toBe(1);
+    expect(await ProgressSnapshot.countDocuments()).toBe(0);
+  });
+
   it('stores browser diagnostics without overwriting the official profile or snapshots', async () => {
     const response = await request(app).post('/api/v1/learning-paths/placement/sync-guest').set('Authorization', auth(student))
       .send({ cefrResult: 'C2', overallScore: 100, skillScores: { speaking: 100 } });
@@ -357,6 +380,25 @@ describe('Customer learning journey and official assessment integrity', () => {
       type: 'purchase',
       delta: 12,
       reason: 'New package purchase',
+    });
+    res = await request(app).get('/api/v1/learning-paths/journey/me').set('Authorization', auth(student));
+    expect(res.status).toBe(200);
+    expect(res.body.data.stage).toBe(3);
+
+    // 5. Updating goal while enrolled creates a proposed path, but active learners stay on stage 3 instead of regressing to stage 1
+    await LearningPath.create({
+      studentId: student.id,
+      title: 'Updated IELTS target plan',
+      goalType: 'ielts',
+      targetCefr: 'C1',
+      createdAt: new Date(Date.now() + 20_000),
+      milestones: buildPersonalizedMilestones({
+        scores,
+        goal: 'ielts',
+        currentCefr: 'B1',
+        targetCefr: 'C1',
+        totalSessions: 12,
+      }),
     });
     res = await request(app).get('/api/v1/learning-paths/journey/me').set('Authorization', auth(student));
     expect(res.status).toBe(200);

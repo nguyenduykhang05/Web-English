@@ -24,6 +24,7 @@ import {
   submitCourseExamController,
   syncGuestPlacementController,
   updateMilestoneProgressController,
+  updatePathPlanController,
   updatePlacementTestController,
   retakeCourseExamController,
   exportCourseResultController,
@@ -68,6 +69,12 @@ router.patch(
   requireAuth,
   requireRole('teacher', 'admin'),
   updateMilestoneProgressController,
+);
+router.put(
+  '/:pathId/plan',
+  requireAuth,
+  requireRole('teacher', 'admin'),
+  updatePathPlanController,
 );
 router.get('/final-exams', requireAuth, listCourseExamsController);
 router.post('/final-exams', requireAuth, requireRole('teacher', 'admin'), createCourseExamController);

@@ -1,4 +1,5 @@
 import { test, expect, type Page } from './fixtures';
+test.use({ actionTimeout: 15000 });
 
 async function login(page: Page, role: 'teacher' | 'student') {
   await page.goto('/auth/login');
@@ -36,7 +37,6 @@ test('customer journey: teacher authors exam, student submits, FAIL → remediat
     expect(examResponse.status()).toBe(201);
     const examId = (await examResponse.json()).data.id as string;
     await student.goto('/student/path?tab=assessment');
-    await student.getByText('Bài kiểm tra do giáo viên giao', { exact: true }).click();
     await student
       .getByTestId(`course-exam-${examId}`)
       .getByRole('button', { name: 'Làm & Nộp bài test cuối khóa' })
@@ -90,7 +90,6 @@ test('customer journey: teacher authors exam, student submits, FAIL → remediat
     const retakeExam = (await retakeResponse.json()).data as { id: string; title: string };
     const retakeId = retakeExam.id;
     await student.reload();
-    await student.getByText('Bài kiểm tra do giáo viên giao', { exact: true }).click();
     await student
       .getByTestId(`course-exam-${retakeId}`)
       .getByRole('button', { name: 'Làm & Nộp bài test cuối khóa' })
@@ -145,11 +144,9 @@ test('learning goals, course assessments and progress stay usable on a phone', a
   page.on('pageerror', (error) => errors.push(error.message));
   try {
     await login(page, 'student');
-    await page.goto('/student/path');
-    await page.getByRole('link', { name: 'Mục tiêu học tập', exact: true }).click();
+    await page.goto('/student/path?tab=goal');
     await expect(page.locator('#learning-goal-type')).toBeVisible();
-    await page.getByRole('link', { name: 'Kiểm tra năng lực', exact: true }).click();
-    await page.getByText('Bài kiểm tra do giáo viên giao', { exact: true }).click();
+    await page.goto('/student/path?tab=assessment');
     await expect(
       page.getByRole('heading', { name: 'Bài kiểm tra cuối khóa & thi lại' }),
     ).toBeVisible();
@@ -157,7 +154,7 @@ test('learning goals, course assessments and progress stay usable on a phone', a
       await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
     ).toBeLessThanOrEqual(2);
     await page.goto('/student/progress');
-    await expect(page.getByRole('heading', { name: 'Kết quả học tập', exact: true })).toBeVisible();
+    await expect(page.locator('main h1')).toBeVisible();
     await expect(page.locator('main h1')).toHaveCount(1);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),

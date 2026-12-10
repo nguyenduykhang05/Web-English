@@ -170,6 +170,58 @@ describe('Administration operations and financial integrity', () => {
     }
   });
 
+  it('scopes an admin learner calendar without weakening teacher or student ownership', async () => {
+    const other = await User.create({
+      email: 'other-learner@operations.example.com',
+      fullName: 'Trần Minh Anh',
+      role: 'student',
+      passwordHash: 'unused-in-this-test',
+      status: 'active',
+    });
+    const start = Date.now() + 86400000;
+    const lesson = (studentId: string, offset: number) => ({
+      studentId,
+      teacherId: teacher.id,
+      startAt: new Date(start + offset),
+      endAt: new Date(start + offset + 3600000),
+      title: 'Luyện giao tiếp theo mục tiêu',
+      durationMinutes: 60,
+      status: 'scheduled',
+      roomCode: 'scope-' + offset,
+      joinUrl: 'https://meet.jit.si/scope-' + offset,
+    });
+    const [own, another] = await Session.create([
+      lesson(student.id, 0),
+      lesson(String(other._id), 7200000),
+    ]);
+    const calendar = (token: string, studentId: string) =>
+      request(app)
+        .get('/api/v1/sessions')
+        .query({ studentId, view: 'all' })
+        .auth(token, { type: 'bearer' });
+    const adminCalendar = await calendar(admin.token, student.id);
+    expect(adminCalendar.status).toBe(200);
+    expect(adminCalendar.body.data.items.map((item: { id: string }) => item.id)).toEqual([
+      String(own._id),
+    ]);
+    const teacherCalendar = await calendar(teacher.token, String(other._id));
+    expect(teacherCalendar.body.data.items.map((item: { id: string }) => item.id)).toEqual([
+      String(another._id),
+    ]);
+    const unrelatedTeacher = await User.create({
+      email: 'unrelated-teacher@operations.example.com',
+      fullName: 'Lê Hoàng',
+      role: 'teacher',
+      passwordHash: await bcrypt.hash('12345678', 4),
+      status: 'active',
+    });
+    const login = await request(app)
+      .post('/api/v1/auth/login')
+      .send({ email: unrelatedTeacher.email, password: '12345678' });
+    expect((await calendar(login.body.data.accessToken, student.id)).body.data.items).toEqual([]);
+    expect((await calendar(student.token, String(other._id))).body.data.items).toEqual([]);
+  });
+
   it('rejects a mismatched amount without activating or crediting a package', async () => {
     const { invoice, enrollment, payment } = await purchase();
     const response = await request(app)

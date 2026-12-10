@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
 import { ErrorNotice, LoadingSkeleton } from '@/components/ui/States';
+import { AdminStudentLearningPanel } from '@/components/admin/AdminStudentLearningPanel';
 import {
   AdminPage,
   AdminSection,
@@ -406,6 +407,7 @@ export default function AdminStudentsPage() {
                 </p>
               </section>
             )}
+            <AdminStudentLearningPanel studentId={selected.userId} />
             <section className="admin-form">
               <h3>Báo cáo dành cho phụ huynh</h3>
               <Button

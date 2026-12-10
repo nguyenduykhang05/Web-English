@@ -115,6 +115,11 @@ export async function listSessionsForActor(
   const filter: Record<string, unknown> = {};
   if (actor.role === 'student') filter.studentId = actor.id;
   if (actor.role === 'teacher') filter.teacherId = actor.id;
+  if (query.studentId) {
+    // Retain the actor's ownership restriction when a calendar narrows to one learner.
+    if (actor.role === 'admin' || actor.role === 'teacher') filter.studentId = query.studentId;
+    else if (query.studentId !== actor.id) return { items: [], meta: { page: query.page, limit: query.limit, total: 0 } };
+  }
   if (query.status) filter.status = query.status;
   if (query.view === 'upcoming') {
     filter.endAt = { $gt: new Date() };

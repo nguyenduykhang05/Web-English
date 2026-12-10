@@ -426,3 +426,121 @@
 .ws-account-links a:hover svg {
   color: var(--accent-text);
 }
+
+/* ==========================================================================
+   Left Sidebar Layout (Admin & Teacher only — Student keeps top-nav intact)
+   ========================================================================== */
+.workspace-shell.has-left-sidebar {
+  display: grid;
+  grid-template-columns: 244px minmax(0, 1fr);
+  min-height: 100dvh;
+}
+
+.workspace-shell.has-left-sidebar .ws-sidebar {
+  display: flex;
+  flex-direction: column;
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  z-index: 45;
+  transform: none;
+}
+
+.workspace-shell.has-left-sidebar .ws-sidebar-close {
+  display: none;
+}
+
+.workspace-shell.has-left-sidebar .ws-sidebar-header {
+  height: 60px;
+  min-height: 60px;
+}
+
+.workspace-shell.has-left-sidebar .ws-sidebar-nav {
+  padding: 12px 10px 16px;
+  gap: 4px;
+}
+
+.workspace-shell.has-left-sidebar .ws-topbar {
+  height: 56px;
+  min-height: 56px;
+}
+
+.workspace-shell.has-left-sidebar .ws-topbar-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  max-width: none;
+  padding: 0 28px;
+}
+
+.ws-topbar-page-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.workspace-shell.has-left-sidebar .ws-main-column .workspace-content {
+  max-width: 1360px;
+  padding: 24px 28px 48px;
+}
+
+.ws-sidebar-user {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px 12px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+
+.ws-sidebar-user-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ws-sidebar-user-meta strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ws-sidebar-user-meta span {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+@media (max-width: 1180px) {
+  .workspace-shell.has-left-sidebar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .workspace-shell.has-left-sidebar .ws-sidebar {
+    position: fixed;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 268px;
+    z-index: 60;
+    transform: translateX(-100%);
+  }
+
+  .workspace-shell.has-left-sidebar .ws-sidebar.is-open {
+    transform: translateX(0);
+    box-shadow: 0 20px 48px rgba(0, 0, 0, 0.35);
+  }
+
+  .workspace-shell.has-left-sidebar .ws-sidebar-close {
+    display: inline-flex;
+  }
+
+  .workspace-shell.has-left-sidebar .ws-topbar-inner {
+    padding: 0 16px;
+  }
+}

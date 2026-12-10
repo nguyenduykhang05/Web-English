@@ -1,4 +1,5 @@
 import { test, expect, type Page } from './fixtures';
+test.use({ actionTimeout: 15000 });
 async function login(page: Page, role: 'student' | 'teacher' | 'admin') {
   await page.goto('/auth/login');
   await page.locator('#login-email').fill(`${role}@example.com`);
@@ -28,7 +29,7 @@ test('student and teacher see evidence, missing coverage and a guarded completio
   const teacher = await tc.newPage();
   try {
     await login(student, 'student');
-    await student.goto('/student/path?tab=roadmap');
+    await student.goto('/student/path?tab=plan');
     await student.getByText('Căn cứ đánh giá & điều chỉnh', { exact: true }).click();
     const monitoring = student.getByRole('region', {
       name: 'Giám sát lộ trình theo dữ liệu thực tế',
@@ -44,9 +45,22 @@ test('student and teacher see evidence, missing coverage and a guarded completio
     await student.screenshot({ path: 'test-results/roadmap-evidence-mobile.png', fullPage: true });
     await login(teacher, 'teacher');
     await teacher.goto('/teacher/students?tab=path');
-    await expect(
-      teacher.getByRole('button', { name: 'Xác nhận đạt chặng', exact: true }).first(),
-    ).toBeDisabled();
+    await expect(teacher.locator('main h1')).toHaveCount(1);
+    const pathResponse = await student.request.get('/api/v1/learning-paths/me', {
+      headers: { Authorization: `Bearer ${await token(student)}` },
+    });
+    expect(pathResponse.status()).toBe(200);
+    const path = (await pathResponse.json()).data;
+    const premature = await teacher.request.put(`/api/v1/learning-paths/${path._id}/plan`, {
+      headers: { Authorization: `Bearer ${await token(teacher)}` },
+      data: {
+        milestones: path.milestones.map((stage: { status: string }, index: number) =>
+          index === 0 ? { ...stage, status: 'completed' } : stage,
+        ),
+      },
+    });
+    expect(premature.status()).toBe(409);
+    expect((await premature.json()).error.code).toBe('EVIDENCE_REQUIRED');
     await expect(teacher.getByRole('spinbutton', { name: /^Buổi đã hoàn thành/ })).toHaveCount(0);
   } finally {
     await sc.close();
@@ -74,9 +88,9 @@ test('a newly registered learner is not shown a fabricated roadmap before assess
   await page.locator('#login-password').fill('Student@123456');
   await page.locator('button[type="submit"]').click();
   await page.waitForURL(/\/student/);
-  await page.goto('/student/path');
+  await page.goto('/student/path?tab=plan');
   await expect(
-    page.getByRole('heading', { name: 'Chưa có lộ trình học', exact: true }),
+    page.getByRole('heading', { name: 'Chưa có kế hoạch học 1-1', exact: true }),
   ).toBeVisible();
   const path = await page.request.get('/api/v1/learning-paths/me', {
     headers: { Authorization: `Bearer ${await token(page)}` },

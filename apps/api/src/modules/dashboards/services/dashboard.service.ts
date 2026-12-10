@@ -127,7 +127,7 @@ export async function getStudentDashboard(studentId: string) {
     dailyTasks.push({
       id: 'daily-vocab',
       kind: 'vocab',
-      title: `Ôn ${dueVocabCount} thẻ từ vựng SRS đến hạn`,
+      title: `Ôn ${dueVocabCount} thẻ từ vựng đến hạn`,
       reason: 'Củng cố từ vựng đã lưu từ các buổi học 1-1',
       href: '/student/vocab',
     });
@@ -148,7 +148,7 @@ export async function getStudentDashboard(studentId: string) {
     dailyTasks.push({
       id: `daily-audio-${mediaMatch.slug}`,
       kind: 'audio',
-      title: `Luyện nghe & nói: ${mediaMatch.titleVi}`,
+      title: `Luyện nghe & nói: ${mediaMatch.titleVi.replace(/\s*\(VOA[^)]*\)/gi, '').trim()}`,
       reason: `Bài thực hành đúng bậc ${mediaMatch.cefrLevel}`,
       href: '/student/lab?tab=media',
     });

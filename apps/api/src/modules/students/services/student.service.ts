@@ -369,9 +369,7 @@ export async function generateGuardianAccessLink(
   rotate: boolean,
   actor: { id: string; role: UserRole; ip?: string },
 ) {
-  if (actor.role !== 'admin' && !(actor.role === 'student' && actor.id === studentUserId)) {
-    throw new AppError(403, 'FORBIDDEN', 'Bạn không có quyền tạo liên kết phụ huynh cho học viên này');
-  }
+  await assertCanAccessStudent(studentUserId, actor);
 
   let profile = await StudentProfile.findOne({ userId: studentUserId });
   if (!profile) {

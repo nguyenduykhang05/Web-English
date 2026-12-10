@@ -1,4 +1,31 @@
 /* One continuous operations desk, with a clear editorial hierarchy. */
+.admin-student-learning > h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.admin-student-learning > h4 {
+  font-size: 13px;
+  font-weight: 600;
+  margin: 22px 0 8px;
+}
+.admin-profile-rows {
+  padding: 0;
+  margin: 0 0 16px;
+  list-style: none;
+}
+.admin-profile-rows > li {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+.admin-profile-rows > li > span {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.7;
+}
 .workspace-admin .dashboard-desk {
   width: 100%;
 }

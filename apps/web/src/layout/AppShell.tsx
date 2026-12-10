@@ -21,7 +21,9 @@ import {
   NotebookPen,
   Receipt,
   Settings,
+  ShieldCheck,
   ShoppingBag,
+  Bot,
   Sun,
   User,
   Users,
@@ -29,6 +31,7 @@ import {
   Wallet,
   Wrench,
   X,
+  Workflow,
   type LucideIcon,
 } from 'lucide-react';
 import { io } from 'socket.io-client';
@@ -97,13 +100,18 @@ export const WORKSPACE_NAV: Record<UserRole, { to: string; label: string; descri
       },
       {
         to: '/teacher/students',
-        label: 'Học viên',
-        description: 'Duyệt lịch, quản lý lộ trình và giao bài',
+        label: 'Học viên & Lộ trình',
+        description: 'Duyệt lịch, lập lộ trình cá nhân hóa và giao bài',
+      },
+      {
+        to: '/teacher/final-review',
+        label: 'Đánh giá cuối khóa',
+        description: 'Đánh giá tiếp thu, chấm test cuối khóa và gửi phụ huynh',
       },
       {
         to: '/teacher/reports',
-        label: 'Đánh giá',
-        description: 'Nhận xét và ghi nhận năng lực học viên',
+        label: 'Nhận xét & Đầu vào',
+        description: 'Báo cáo sau buổi học và chấm bài đầu vào',
       },
       {
         to: '/teacher/availability',
@@ -135,6 +143,21 @@ export const WORKSPACE_NAV: Record<UserRole, { to: string; label: string; descri
         to: '/admin/enrollments',
         label: 'Học phí',
         description: 'Xác nhận học phí và quản lý ghi danh',
+      },
+      {
+        to: '/admin/quality',
+        label: 'Chất lượng giảng dạy',
+        description: 'Cảnh báo chất lượng và chỉ số đánh giá giáo viên',
+      },
+      {
+        to: '/admin/automation',
+        label: 'Tự động hóa',
+        description: 'Nhắc lịch, báo cáo định kỳ và đối soát webhook',
+      },
+      {
+        to: '/admin/ai',
+        label: 'Trợ lý AI',
+        description: 'Kiểm duyệt đề xuất và phân tích năng lực AI',
       },
       { to: '/admin/settings', label: 'Cài đặt', description: 'Chính sách và nhật ký hoạt động' },
     ],
@@ -178,6 +201,7 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   '/student/billing': Wallet,
   '/teacher': House,
   '/teacher/students': Users,
+  '/teacher/final-review': ClipboardCheck,
   '/teacher/reports': ClipboardCheck,
   '/teacher/availability': CalendarDays,
   '/teacher/earnings': Wallet,
@@ -188,6 +212,9 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   '/admin/enrollments': Wallet,
   '/admin/courses': Library,
   '/admin/placement': NotebookPen,
+  '/admin/quality': ShieldCheck,
+  '/admin/automation': Workflow,
+  '/admin/ai': Bot,
   '/admin/settings': Settings,
 };
 
@@ -390,7 +417,7 @@ export default function AppShell({ forcedRole }: { forcedRole?: UserRole }) {
     role === 'student'
       ? ['/student/lab']
       : role === 'admin'
-        ? ['/admin/courses', '/admin/placement', '/admin/settings']
+        ? ['/admin/quality', '/admin/automation', '/admin/ai', '/admin/settings']
         : [];
   const primaryItems = items.filter((item) => !extraPaths.includes(item.to));
   const extraItems = items.filter((item) => extraPaths.includes(item.to));
@@ -477,13 +504,18 @@ export default function AppShell({ forcedRole }: { forcedRole?: UserRole }) {
     admin: 'Quản trị đào tạo',
   }[role];
   const centerName = import.meta.env.VITE_CENTER_NAME?.trim() || 'WebEnglish';
+  const topExtraPaths =
+    role === 'admin' ? ['/admin/quality', '/admin/automation', '/admin/ai', '/admin/settings'] : [];
+  const topItems = items.filter((item) => !topExtraPaths.includes(item.to));
+  const topExtras = items.filter((item) => topExtraPaths.includes(item.to));
+
   return (
     <div className={'workspace-shell has-top-nav workspace-' + role}>
       <a className="skip-content" href="#role-content">
         Đến nội dung chính
       </a>
 
-      {/* Mobile slide-in navigation drawer */}
+      {/* Left sidebar (fixed on desktop for Admin/Teacher; slide-in drawer on mobile) */}
       <aside
         aria-label="Menu điều hướng di động"
         className={'ws-sidebar' + (menuOpen ? ' is-open' : '')}
@@ -584,10 +616,24 @@ export default function AppShell({ forcedRole }: { forcedRole?: UserRole }) {
               </NavLink>
             </>
           )}
+          {
+            <div className="ws-sidebar-user">
+              <span className="workspace-avatar">
+                {getInitials(authUser.fullName ?? authUser.email ?? 'U', 'U')}
+              </span>
+              <div className="ws-sidebar-user-meta">
+                <strong>{authUser.fullName ?? authUser.email}</strong>
+                <span>{role === 'admin' ? 'Quản trị viên' : 'Giáo viên'}</span>
+              </div>
+            </div>
+          }
+
           <button
             type="button"
             className="ws-footer-btn"
-            aria-label={effectiveTheme === 'dark' ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
+            aria-label={
+              effectiveTheme === 'dark' ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'
+            }
             onClick={() => setTheme(effectiveTheme === 'dark' ? 'light' : 'dark')}
           >
             {effectiveTheme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
@@ -639,27 +685,70 @@ export default function AppShell({ forcedRole }: { forcedRole?: UserRole }) {
               </Link>
             </div>
 
-            <nav aria-label="Điều hướng chính" className="ws-topnav">
-              {items.map((item) => {
-                const Icon = NAV_ICONS[item.to] ?? BookOpen;
-                return (
-                  <NavLink
-                    key={item.to}
-                    end={item.to === '/' + role}
-                    to={item.to}
-                    className="ws-topnav-item"
+            {
+              <nav aria-label="Điều hướng chính" className="ws-topnav">
+                {topItems.map((item) => {
+                  const Icon = NAV_ICONS[item.to] ?? BookOpen;
+                  return (
+                    <NavLink
+                      key={item.to}
+                      end={item.to === '/' + role}
+                      to={item.to}
+                      className="ws-topnav-item"
+                    >
+                      <Icon size={16} strokeWidth={1.8} aria-hidden="true" />
+                      <span>{item.label}</span>
+                      {item.to === '/student/vocab' && dueVocabCount > 0 && (
+                        <span className="workspace-nav-badge" title="Thẻ từ vựng tới hạn ôn">
+                          {dueVocabCount}
+                        </span>
+                      )}
+                    </NavLink>
+                  );
+                })}
+                {topExtras.length > 0 && (
+                  <details
+                    className="workspace-nav-more"
+                    onBlur={(event) => {
+                      if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+                        event.currentTarget.open = false;
+                    }}
                   >
-                    <Icon size={16} strokeWidth={1.8} aria-hidden="true" />
-                    <span>{item.label}</span>
-                    {item.to === '/student/vocab' && dueVocabCount > 0 && (
-                      <span className="workspace-nav-badge" title="Thẻ từ vựng tới hạn ôn">
-                        {dueVocabCount}
-                      </span>
-                    )}
-                  </NavLink>
-                );
-              })}
-            </nav>
+                    <summary
+                      className={
+                        'ws-topnav-item' +
+                        (topExtras.some((item) => location.pathname.startsWith(item.to))
+                          ? ' is-active'
+                          : '')
+                      }
+                    >
+                      <Settings size={16} aria-hidden="true" /> <span>Vận hành</span>
+                      <ChevronDown size={13} aria-hidden="true" />
+                    </summary>
+                    <div className="workspace-nav-more-menu">
+                      {topExtras.map((item) => {
+                        const Icon = NAV_ICONS[item.to] ?? Settings;
+                        return (
+                          <NavLink
+                            key={item.to}
+                            to={item.to}
+                            onClick={(event) =>
+                              event.currentTarget.closest('details')?.removeAttribute('open')
+                            }
+                          >
+                            <Icon size={17} aria-hidden="true" />
+                            <span>
+                              <strong>{item.label}</strong>
+                              <small>{item.description}</small>
+                            </span>
+                          </NavLink>
+                        );
+                      })}
+                    </div>
+                  </details>
+                )}
+              </nav>
+            }
 
             <div className="workspace-utilities">
               <WorkspaceSearch items={searchItems} />
@@ -824,7 +913,9 @@ export default function AppShell({ forcedRole }: { forcedRole?: UserRole }) {
                             key={acc.role}
                             type="button"
                             disabled={switchingRole !== null}
-                            aria-pressed={authUser.role === acc.role && authUser.email === acc.email}
+                            aria-pressed={
+                              authUser.role === acc.role && authUser.email === acc.email
+                            }
                             onClick={() => void switchTestAccount(acc)}
                           >
                             {switchingRole === acc.role ? '…' : acc.shortLabel}

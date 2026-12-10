@@ -464,14 +464,10 @@ export default function HomeworkRoomPage() {
               </div>
               <div className="hwr-intro-stat">
                 <Highlighter className="h-4 w-4 text-[var(--accent-text)]" aria-hidden="true" />
-                <span className="hwr-intro-stat-val">{parts.length} parts</span>
+                <span className="hwr-intro-stat-val">{parts.length} phần</span>
                 <span className="hwr-intro-stat-lbl">Cấu trúc bài tập</span>
               </div>
             </div>
-
-            <p className="text-xs text-center text-[var(--text-secondary)]">
-              Hãy chọn không gian yên tĩnh để tập trung và nhấn <strong>Bắt đầu làm bài</strong> khi sẵn sàng.
-            </p>
 
             <div className="hwr-intro-actions">
               <Button

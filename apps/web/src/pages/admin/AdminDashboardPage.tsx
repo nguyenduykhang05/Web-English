@@ -317,9 +317,12 @@ export default function AdminDashboardPage() {
           id="admin-quality"
           description="Tiếp nhận và ghi lại kết quả xử lý những vấn đề trong quá trình học."
           action={
-            <Badge tone={k?.openAlertsCount ? 'alert' : 'completed'}>
-              {k?.openAlertsCount ?? '—'} việc đang mở
-            </Badge>
+            <div className="admin-actions">
+              <Badge tone={k?.openAlertsCount ? 'alert' : 'completed'}>
+                {k?.openAlertsCount ?? '—'} việc đang mở
+              </Badge>
+              <Link to="/admin/quality">Xem tất cả</Link>
+            </div>
           }
         >
           {data?.analytics && (

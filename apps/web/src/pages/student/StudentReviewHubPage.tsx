@@ -6,7 +6,7 @@ import '@/components/roadmap/forumRoadmap.css';
 export type ReviewHubTab = 'srs' | RoadmapTrack;
 
 const REVIEW_TABS: { id: ReviewHubTab; label: string }[] = [
-  { id: 'srs', label: 'Thẻ từ SRS' },
+  { id: 'srs', label: 'Thẻ từ vựng' },
   { id: 'grammar', label: 'Ngữ pháp' },
   { id: 'vocab_topic', label: 'Từ vựng chủ đề' },
   { id: 'vocab_cefr', label: 'Từ vựng CEFR' },
@@ -40,12 +40,7 @@ export default function StudentReviewHubPage({
     <div className="review-hub-stack">
       <header className="review-hub-bar">
         <div className="review-hub-copy">
-          <span className="review-hub-eyebrow">ÔN TẬP &amp; TỰ LUYỆN BỔ TRỢ</span>
           <h1>Ôn tập kiến thức</h1>
-          <p>
-            Ôn thẻ từ vựng SRS hằng ngày, luyện ngữ pháp CEFR và mở rộng từ vựng bổ trợ cho khóa
-            học 1-1.
-          </p>
         </div>
 
         <div className="ff-track-tabs" role="group" aria-label="Chọn nội dung ôn tập">

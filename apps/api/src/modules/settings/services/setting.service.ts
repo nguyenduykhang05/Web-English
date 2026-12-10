@@ -22,6 +22,14 @@ const settingRules: Record<string, z.ZodType<unknown>> = {
   'policies.rescheduleFreeHours': z.object({ hours: integer(1, 72) }),
   'policies.noShowMinutes': z.object({ minutes: integer(1, 30) }),
   'policies.reportDueHours': z.object({ hours: integer(6, 72) }),
+  'policies.reminderOffsetsMinutes': z.object({
+    offsets: z
+      .array(integer(1, 10080))
+      .min(1)
+      .max(12)
+      .refine((items) => new Set(items).size === items.length, 'Không được lặp mốc nhắc lịch.'),
+  }),
+  'policies.lowRatingAlertThreshold': z.object({ rating: z.number().min(1).max(5) }),
   'policies.skillEmaAlpha': z.object({ alpha: z.number().min(0.05).max(1) }),
   'policies.defaultMaxStudentsPerTeacher': z.object({ count: integer(1, 50) }),
   'policies.enrollmentHoldMinutes': z.object({ minutes: integer(5, 1440) }),

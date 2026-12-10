@@ -1140,7 +1140,7 @@ export default function BookingPage() {
           {matchReason && matchReason.teacherId === activeTeacher?.id && (
             <div className="tt-notice-strip">
               <span>
-                <strong>Phù hợp với thầy/cô {activeTeacher?.name}:</strong> {matchReason.summary}
+                <strong>Lý do gợi ý {activeTeacher?.name}:</strong> {matchReason.summary}
                 {matchReason.highlights.length > 0
                   ? ` (${matchReason.highlights.join(' · ')})`
                   : ''}

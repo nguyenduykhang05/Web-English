@@ -67,6 +67,37 @@ export const UpdateMilestoneProgressSchema = z.object({
   completedSessions: z.number().int().min(0).max(100),
 });
 
+export const PlanMilestoneItemSchema = z.object({
+  id: z.string().trim().max(100).optional(),
+  title: z.string().trim().min(2).max(160),
+  description: z.string().trim().max(500).default(''),
+  cefrTarget: CefrEnum,
+  skillFocus: SkillKeyEnum,
+  plannedSessions: z.number().int().min(1).max(40),
+  status: z.enum(['pending', 'in_progress', 'completed', 'proposed', 'rejected']).optional(),
+  source: z.enum(['template', 'rule_engine', 'teacher', 'ai']).optional(),
+  aiReason: z.string().trim().max(500).optional(),
+});
+
+export const UpdateLearningPathPlanSchema = z.object({
+  goalType: GoalTypeEnum.optional(),
+  targetCefr: CefrEnum.optional(),
+  sessionsPerWeek: z.number().int().min(1).max(7).optional(),
+  evaluationNotes: z.string().trim().max(2000).optional(),
+  milestones: z.array(PlanMilestoneItemSchema).min(1).max(30),
+  suggestedSlots: z
+    .array(
+      z.object({
+        startAt: z.string().datetime(),
+        endAt: z.string().datetime(),
+        label: z.string().trim().max(120),
+      }),
+    )
+    .max(3)
+    .optional(),
+  notifyStudent: z.boolean().default(false),
+});
+
 export const StartPlacementSchema = z.object({
   targetGoal: GoalTypeEnum.optional(),
 });
@@ -222,6 +253,7 @@ export type CreatePathTemplateInput = z.infer<typeof CreatePathTemplateSchema>;
 export type GenerateLearningPathInput = z.infer<typeof GenerateLearningPathSchema>;
 export type MilestoneDecisionInput = z.infer<typeof MilestoneDecisionSchema>;
 export type UpdateMilestoneProgressInput = z.infer<typeof UpdateMilestoneProgressSchema>;
+export type UpdateLearningPathPlanInput = z.infer<typeof UpdateLearningPathPlanSchema>;
 export type AnswerPlacementStepInput = z.infer<typeof AnswerPlacementStepSchema>;
 export type CreateHomeworkInput = z.infer<typeof CreateHomeworkSchema>;
 export type SubmitHomeworkInput = z.infer<typeof SubmitHomeworkSchema>;

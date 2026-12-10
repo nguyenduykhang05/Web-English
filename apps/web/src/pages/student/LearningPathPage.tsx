@@ -197,7 +197,6 @@ export default function LearningPathPage({
                   </Button>
                 </div>
               </div>
-              <p className="mb-4">Mở từng chặng để xem nội dung.</p>
               {stages.map((stage) => {
                 const SkillIcon = SKILL_ICONS[stage.skillFocus];
                 return (

@@ -77,7 +77,12 @@ export async function getAvailableSlotsController(
     const query = GetSlotsQuerySchema.parse(req.query);
     const data = await calculateAvailableSlots({
       teacherId: query.teacherId,
-      studentId: req.user?.role === 'student' ? req.user.id : undefined,
+      studentId:
+        req.user?.role === 'student'
+          ? req.user.id
+          : req.user?.role === 'teacher' || req.user?.role === 'admin'
+            ? query.studentId
+            : undefined,
       fromIso: query.from,
       days: query.days,
       durationMinutes: query.durationMinutes,

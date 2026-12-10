@@ -11,6 +11,64 @@
 }
 
 /* Shared portal headings: identical hierarchy for learners, teachers and operations. */
+.workspace-nav-more {
+  position: relative;
+  height: 100%;
+  flex-shrink: 0;
+}
+.workspace-nav-more > summary {
+  list-style: none;
+  cursor: pointer;
+  height: 100%;
+}
+.workspace-nav-more > summary::-webkit-details-marker {
+  display: none;
+}
+.workspace-nav-more > summary.is-active {
+  color: var(--accent-text);
+  border-bottom-color: var(--primary);
+}
+.workspace-nav-more-menu {
+  position: absolute;
+  z-index: 70;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 300px;
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-lg);
+}
+.workspace-nav-more-menu > a {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px;
+  color: var(--text-primary);
+  text-decoration: none;
+  border-radius: var(--radius-md);
+}
+.workspace-nav-more-menu > a:is(:hover, .active) {
+  background: var(--surface-hover);
+  color: var(--accent-text);
+}
+.workspace-nav-more-menu > a > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.workspace-nav-more-menu strong,
+.workspace-nav-more-menu small {
+  display: block;
+  font-size: 13px;
+  font-weight: 500;
+}
+.workspace-nav-more-menu small {
+  margin-top: 5px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.6;
+}
 .workspace-shell .portal-page-heading .workspace-heading {
   align-items: center;
   flex-wrap: wrap;
