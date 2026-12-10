@@ -84,6 +84,7 @@ export async function listTeachers(
         id: String(p._id),
         userId: uid,
         fullName: u?.fullName ?? '',
+        ...(viewer?.role === 'admin' ? { email: u?.email, reviewStatus: p.reviewStatus, reviewRequired: p.reviewRequired } : {}),
         avatarUrl: u?.avatarUrl,
         bio: p.bio,
         certifications: p.certifications,

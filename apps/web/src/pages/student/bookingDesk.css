@@ -1,0 +1,1023 @@
+/* ==========================================================================
+   Thời Khóa Biểu 1-1 — Visual Weekly Timetable + Kid-Friendly Micro-Motion
+   100% design-system.css tokens. Works seamlessly in Light & Dark modes.
+   ========================================================================== */
+
+.tt-page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Live classroom open bar (only shown when a room is currently open) */
+.tt-live-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: var(--primary-subtle);
+  border: 1px solid var(--accent-border);
+  font-size: 13px;
+  color: var(--text-primary);
+  animation: tt-slide-down 0.25s ease-out;
+}
+
+.tt-live-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-weight: 600;
+}
+
+.tt-live-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--success, #22c55e);
+  flex-shrink: 0;
+  position: relative;
+}
+
+.tt-live-dot::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 2px solid var(--success, #22c55e);
+  opacity: 0;
+  animation: tt-radar 1.9s ease-out infinite;
+}
+
+/* Warm warning bar when a student taps a slot already booked by someone else */
+.tt-conflict-alert {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--warning, #f59e0b) 55%, var(--border));
+  background: color-mix(in srgb, var(--warning, #f59e0b) 12%, var(--surface));
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 500;
+  animation: tt-slide-down 0.22s ease-out;
+}
+
+.tt-conflict-alert-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tt-conflict-close {
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+
+.tt-conflict-close:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+/* Slim banner when moving a class directly on the timetable */
+.tt-move-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 10px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--accent-border);
+  background: var(--primary-subtle);
+  color: var(--text-primary);
+  font-size: 13px;
+  animation: tt-slide-down 0.2s ease-out;
+}
+
+.tt-my-class.is-moving {
+  border-style: dashed;
+  opacity: 0.65;
+}
+
+/* Single unified timetable canvas */
+.tt-shell {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+/* Slim single-row toolbar */
+.tt-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-elevated);
+}
+
+.tt-toolbar-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+/* Friendly animated WebEnglish mascot buddy */
+.tt-buddy {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--primary-subtle);
+  border: 1px solid var(--accent-border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  animation: tt-float 3.8s ease-in-out infinite;
+}
+
+.tt-buddy.is-happy {
+  animation: tt-buddy-jump 0.65s cubic-bezier(0.34, 1.56, 0.64, 1) 2;
+}
+
+.tt-buddy-eye {
+  transform-origin: center;
+  animation: tt-blink 4.6s ease-in-out infinite;
+}
+
+.tt-teacher-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.tt-teacher-select {
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tt-meta-sep {
+  color: var(--border-strong);
+  user-select: none;
+}
+
+.tt-meta-text {
+  font-size: 13px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.tt-meta-strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.tt-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--primary-subtle);
+  color: var(--accent-text);
+  border: 1px solid var(--accent-border);
+}
+
+.tt-toolbar-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Week navigation pager (< 07/12 – 13/12 >) */
+.tt-week-nav {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.tt-week-arrow {
+  width: 30px;
+  height: 30px;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.tt-week-arrow:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.tt-week-arrow:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.tt-week-label {
+  padding: 0 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  border-left: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.tt-tool-btn {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  text-decoration: none;
+  transition: background-color 0.14s ease, color 0.14s ease, transform 0.14s ease;
+}
+
+.tt-tool-btn:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.tt-tool-btn.is-primary {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.tt-tool-btn.is-primary:hover {
+  background: var(--primary-hover);
+  color: #ffffff;
+  transform: translateY(-1px);
+}
+
+/* Optional slim notice for exhausted package / need package */
+.tt-notice-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.tt-notice-strip strong {
+  color: var(--text-primary);
+}
+
+/* Timetable table wrapper (horizontal scroll on narrow screens) */
+.tt-scroll {
+  overflow-x: auto;
+}
+
+.tt-table {
+  width: 100%;
+  min-width: 780px;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.tt-table tbody {
+  animation: tt-week-fade 0.2s ease-out;
+}
+
+.tt-table th,
+.tt-table td {
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.tt-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.tt-table th:last-child,
+.tt-table td:last-child {
+  border-right: 0;
+}
+
+/* Column header row (Thứ 2 -> Chủ nhật) */
+.tt-corner-th {
+  width: 90px;
+  padding: 10px 8px;
+  text-align: center;
+  background: var(--surface-elevated);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.tt-day-th {
+  padding: 10px 6px;
+  text-align: center;
+  background: var(--surface-elevated);
+}
+
+.tt-day-th.is-today {
+  background: var(--primary-subtle);
+  box-shadow: inset 0 -2px 0 var(--primary);
+}
+
+.tt-day-th.is-past {
+  opacity: 0.52;
+}
+
+.tt-day-name {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.3;
+}
+
+.tt-day-th.is-today .tt-day-name {
+  color: var(--accent-text);
+}
+
+.tt-day-date {
+  display: block;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  margin-top: 2px;
+}
+
+/* Left Period Axis (Sáng / Chiều / Tối with gentle illustrated icons) */
+.tt-period-td {
+  width: 90px;
+  padding: 14px 8px;
+  text-align: center;
+  background: var(--surface-elevated);
+  vertical-align: middle !important;
+}
+
+.tt-period-badge {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.tt-period-icon {
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tt-sun-rays {
+  transform-origin: 12px 12px;
+  animation: tt-sun-spin 22s linear infinite;
+}
+
+.tt-cloud-float {
+  animation: tt-cloud-drift 4.8s ease-in-out infinite;
+}
+
+.tt-star-twinkle {
+  transform-origin: 18px 6px;
+  animation: tt-twinkle 2.4s ease-in-out infinite;
+}
+
+.tt-period-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.tt-period-hours {
+  font-size: 10px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Day x Period cell */
+.tt-cell {
+  padding: 8px 7px;
+  min-height: 92px;
+  height: 96px;
+  background: var(--surface);
+}
+
+.tt-cell.is-today {
+  background: color-mix(in srgb, var(--primary-subtle) 35%, var(--surface));
+}
+
+.tt-cell.is-past {
+  background: var(--surface-elevated);
+  opacity: 0.55;
+}
+
+.tt-cell-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* Student's OWN booked class block inside timetable cell */
+.tt-my-class {
+  position: relative;
+  width: 100%;
+  text-align: left;
+  padding: 8px 9px;
+  border-radius: 10px;
+  border: 1px solid var(--accent-border);
+  background: var(--primary-subtle);
+  color: var(--text-primary);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transition: border-color 0.16s ease, transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.tt-my-class:hover {
+  border-color: var(--primary);
+  transform: translateY(-2px);
+}
+
+.tt-my-class:active {
+  transform: scale(0.97);
+}
+
+.tt-my-class.is-open {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+}
+
+.tt-my-class.is-fresh {
+  animation: tt-pop-in 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
+  box-shadow: 0 0 0 2px var(--primary);
+}
+
+/* Tiny celebration burst dots on newly booked sessions */
+.tt-celebrate-dots {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+
+.tt-celebrate-dot {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  opacity: 0;
+  animation: tt-burst 0.85s ease-out forwards;
+}
+
+.tt-celebrate-dot:nth-child(1) {
+  background: #f59e0b;
+  --tx: -24px;
+  --ty: -22px;
+}
+
+.tt-celebrate-dot:nth-child(2) {
+  background: #22c55e;
+  --tx: 26px;
+  --ty: -20px;
+}
+
+.tt-celebrate-dot:nth-child(3) {
+  background: #38bdf8;
+  --tx: -20px;
+  --ty: 20px;
+}
+
+.tt-celebrate-dot:nth-child(4) {
+  background: #a78bfa;
+  --tx: 24px;
+  --ty: 18px;
+}
+
+.tt-my-class-time {
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+}
+
+.tt-my-class-sub {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--accent-text);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tt-my-class.is-open .tt-my-class-sub {
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.tt-my-class.is-completed {
+  background: var(--surface-elevated);
+  border-color: var(--border);
+  opacity: 0.9;
+}
+
+.tt-my-class.is-completed .tt-my-class-sub {
+  color: var(--success);
+}
+
+.tt-my-class.is-missed {
+  background: var(--surface-elevated);
+  border-color: var(--border);
+  opacity: 0.85;
+}
+
+.tt-my-class.is-missed .tt-my-class-sub {
+  color: var(--error);
+}
+
+/* Pending proposal chip inside cell */
+.tt-pending-class {
+  width: 100%;
+  text-align: left;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px dashed var(--warning, #f59e0b);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.tt-pending-class:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+/* Compact 2-column open & booked time chips inside each cell */
+.tt-chip-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.tt-chip {
+  height: 28px;
+  padding: 0 4px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease,
+    color 0.14s ease,
+    transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.tt-chip:hover:not(.is-booked) {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+  transform: translateY(-2px) scale(1.03);
+}
+
+.tt-chip:active:not(.is-booked) {
+  transform: scale(0.95);
+}
+
+/* Taken slot stays interactive so clicking plays wiggle + conflict warning */
+.tt-chip.is-booked {
+  background: transparent;
+  border-style: dashed;
+  border-color: var(--border);
+  color: var(--text-muted);
+  cursor: pointer;
+  opacity: 0.62;
+  text-decoration: line-through;
+}
+
+.tt-chip.is-booked:hover {
+  opacity: 0.9;
+  border-color: var(--warning, #f59e0b);
+}
+
+.tt-chip.is-shaking,
+.tt-resched-chip.is-shaking {
+  animation: tt-wiggle 0.38s ease-in-out;
+  border-color: var(--warning, #f59e0b);
+  color: var(--warning, #f59e0b);
+  opacity: 1;
+}
+
+/* Minimal 1-line footer legend */
+.tt-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 9px 18px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-elevated);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.tt-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+}
+
+.tt-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.tt-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  display: inline-block;
+}
+
+.tt-swatch.is-open {
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+}
+
+.tt-swatch.is-mine {
+  background: var(--primary);
+}
+
+.tt-swatch.is-completed {
+  background: var(--success);
+}
+
+.tt-swatch.is-missed {
+  background: var(--error);
+}
+
+.tt-swatch.is-booked {
+  border: 1px dashed var(--text-muted);
+}
+
+.tt-footer-link {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--accent-text);
+  text-decoration: none;
+}
+
+.tt-footer-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Clean inline toggle inside Modals */
+.tt-rhythm-toggle {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.tt-period-toggle {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.tt-rhythm-btn {
+  padding: 9px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: center;
+  transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+
+.tt-rhythm-btn.is-active {
+  border-color: var(--primary);
+  background: var(--primary-subtle);
+  color: var(--accent-text);
+}
+
+.tt-rhythm-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* History tabs & compact rows inside Modal */
+.tt-modal-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 10px;
+}
+
+.tt-modal-tab {
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  padding: 7px 10px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  cursor: pointer;
+  margin-bottom: -1px;
+}
+
+.tt-modal-tab[aria-selected='true'] {
+  color: var(--accent-text);
+  border-bottom-color: var(--primary);
+  font-weight: 600;
+}
+
+.tt-history-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+
+.tt-history-row:last-child {
+  border-bottom: 0;
+}
+
+.tt-resched-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tt-resched-chip {
+  padding: 6px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: transform 0.14s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.14s ease;
+}
+
+.tt-resched-chip:hover:not(.is-booked) {
+  transform: translateY(-1px);
+  border-color: var(--primary);
+}
+
+.tt-resched-chip.is-active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+}
+
+.tt-resched-chip.is-booked {
+  opacity: 0.58;
+  border-style: dashed;
+  text-decoration: line-through;
+  color: var(--text-muted);
+}
+
+/* ==========================================================================
+   Keyframes — Gentle, Friendly Animations for Kids
+   ========================================================================== */
+@keyframes tt-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-2.5px);
+  }
+}
+
+@keyframes tt-buddy-jump {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  40% {
+    transform: translateY(-6px) scale(1.08);
+  }
+  70% {
+    transform: translateY(1px) scale(0.97);
+  }
+}
+
+@keyframes tt-blink {
+  0%,
+  92%,
+  100% {
+    transform: scaleY(1);
+  }
+  96% {
+    transform: scaleY(0.15);
+  }
+}
+
+@keyframes tt-sun-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes tt-cloud-drift {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  50% {
+    transform: translateX(2px);
+  }
+}
+
+@keyframes tt-twinkle {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.18);
+  }
+}
+
+@keyframes tt-pop-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.82);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes tt-burst {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(0.6);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--tx)), calc(-50% + var(--ty))) scale(1.1);
+  }
+}
+
+@keyframes tt-wiggle {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-4px);
+  }
+  45% {
+    transform: translateX(4px);
+  }
+  70% {
+    transform: translateX(-3px);
+  }
+  88% {
+    transform: translateX(2px);
+  }
+}
+
+@keyframes tt-radar {
+  0% {
+    transform: scale(0.8);
+    opacity: 0.75;
+  }
+  100% {
+    transform: scale(2);
+    opacity: 0;
+  }
+}
+
+@keyframes tt-slide-down {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes tt-week-fade {
+  from {
+    opacity: 0.55;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tt-buddy,
+  .tt-buddy.is-happy,
+  .tt-buddy-eye,
+  .tt-sun-rays,
+  .tt-cloud-float,
+  .tt-star-twinkle,
+  .tt-live-dot::after,
+  .tt-my-class.is-fresh,
+  .tt-celebrate-dot,
+  .tt-chip.is-shaking,
+  .tt-resched-chip.is-shaking,
+  .tt-table tbody,
+  .tt-live-bar,
+  .tt-conflict-alert {
+    animation: none !important;
+    transition: none !important;
+  }
+}

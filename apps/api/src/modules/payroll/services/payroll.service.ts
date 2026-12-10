@@ -1,3 +1,4 @@
+import { withTransaction } from '../../../config/db.js';
 import dayjs from 'dayjs';
 import utc from 'dayjs/plugin/utc.js';
 import timezone from 'dayjs/plugin/timezone.js';
@@ -29,131 +30,151 @@ export async function generateMonthlyPayrolls(
   input: GeneratePayrollInput,
   actor: { id: string; ip?: string },
 ) {
-  const { startUtc, endUtc } = getMonthUtcBounds(input.month);
-  const policies = await getBookingPolicies();
+  return withTransaction(async (dbSession) => {
+    const { startUtc, endUtc } = getMonthUtcBounds(input.month);
+    const policies = await getBookingPolicies();
 
-  const teacherFilter: Record<string, unknown> = { role: 'teacher', status: 'active' };
-  if (input.teacherId) teacherFilter._id = input.teacherId;
+    const teacherFilter: Record<string, unknown> = { role: 'teacher', status: 'active' };
+    if (input.teacherId) teacherFilter._id = input.teacherId;
 
-  const teachers = await User.find(teacherFilter).select('_id fullName').lean();
-  if (teachers.length === 0) {
-    throw new AppError(404, 'NOT_FOUND', 'No matching teachers found');
-  }
-
-  const results = [];
-
-  for (const teacher of teachers) {
-    const teacherId = String(teacher._id);
-    const existing = await TeacherPayroll.findOne({ month: input.month, teacherId });
-    if (existing && existing.status !== 'draft') {
-      throw new AppError(
-        409,
-        'PAYROLL_LOCKED',
-        `Payroll for ${teacher.fullName} (${input.month}) is already ${existing.status}`,
-      );
+    const teachers = await User.find(teacherFilter)
+      .select('_id fullName')
+      .session(dbSession)
+      .lean();
+    if (teachers.length === 0) {
+      throw new AppError(404, 'NOT_FOUND', 'No matching teachers found');
     }
 
-    const [profile, sessions] = await Promise.all([
-      TeacherProfile.findOne({ userId: teacherId }).select('payPerSessionVnd').lean(),
-      Session.find({
-        teacherId,
-        startAt: { $gte: startUtc, $lte: endUtc },
-        status: { $in: ['completed', 'no_show_student', 'no_show_teacher'] },
-      })
-        .sort({ startAt: 1 })
-        .lean(),
-    ]);
+    const results = [];
 
-    const rate = profile?.payPerSessionVnd ?? 260_000;
-    const studentIds = [...new Set(sessions.map((s) => String(s.studentId)))];
-    const students = await User.find({ _id: { $in: studentIds } }).select('fullName').lean();
-    const studentNameMap = new Map(students.map((s) => [String(s._id), s.fullName]));
-
-    let completedSessionsCount = 0;
-    let noShowStudentSessionsCount = 0;
-    let noShowTeacherSessionsCount = 0;
-    let grossVnd = 0;
-
-    const lineItems: IPayrollLineItem[] = sessions.map((s) => {
-      let amountVnd = 0;
-      if (s.status === 'completed') {
-        completedSessionsCount += 1;
-        amountVnd = rate;
-      } else if (s.status === 'no_show_student') {
-        noShowStudentSessionsCount += 1;
-        amountVnd = Math.round((rate * policies.studentNoShowTeacherPayPercent) / 100);
-      } else {
-        noShowTeacherSessionsCount += 1;
-        amountVnd = 0;
+    for (const teacher of teachers) {
+      const teacherId = String(teacher._id);
+      const existing = await TeacherPayroll.findOne({ month: input.month, teacherId }).session(
+        dbSession,
+      );
+      if (existing && existing.status !== 'draft') {
+        throw new AppError(
+          409,
+          'PAYROLL_LOCKED',
+          `Payroll for ${teacher.fullName} (${input.month}) is already ${existing.status}`,
+        );
       }
-      grossVnd += amountVnd;
-      return {
-        sessionId: s._id as unknown as IPayrollLineItem['sessionId'],
-        startAt: s.startAt,
-        sessionStatus: s.status,
-        studentName: studentNameMap.get(String(s.studentId)) ?? 'Học viên',
-        amountVnd,
-      };
-    });
 
-    const bonusVnd = existing?.bonusVnd ?? 0;
-    const deductionVnd = existing?.deductionVnd ?? 0;
-    const netVnd = Math.max(0, grossVnd + bonusVnd - deductionVnd);
+      const [profile, sessions] = await Promise.all([
+        TeacherProfile.findOne({ userId: teacherId })
+          .select('payPerSessionVnd')
+          .session(dbSession)
+          .lean(),
+        Session.find({
+          teacherId,
+          startAt: { $gte: startUtc, $lte: endUtc },
+          status: { $in: ['completed', 'no_show_student', 'no_show_teacher'] },
+        })
+          .sort({ startAt: 1 })
+          .session(dbSession)
+          .lean(),
+      ]);
 
-    const saved = await TeacherPayroll.findOneAndUpdate(
-      { month: input.month, teacherId },
-      {
-        month: input.month,
-        teacherId,
-        completedSessionsCount,
-        noShowStudentSessionsCount,
-        noShowTeacherSessionsCount,
-        ratePerSessionVnd: rate,
-        grossVnd,
-        bonusVnd,
-        deductionVnd,
-        netVnd,
-        lineItems,
-        status: 'draft',
-      },
-      { new: true, upsert: true },
-    ).lean();
+      if (!profile || profile.payPerSessionVnd === undefined)
+        throw new AppError(
+          409,
+          'PAY_RATE_REQUIRED',
+          'Cần thiết lập thù lao cho giáo viên trước khi tổng hợp bảng công.',
+        );
+      const rate = profile.payPerSessionVnd;
+      const studentIds = [...new Set(sessions.map((s) => String(s.studentId)))];
+      const students = await User.find({ _id: { $in: studentIds } })
+        .select('fullName')
+        .session(dbSession)
+        .lean();
+      const studentNameMap = new Map(students.map((s) => [String(s._id), s.fullName]));
 
-    await AuditLog.create({
-      actorId: actor.id,
-      action: 'payroll.generated',
-      entity: 'TeacherPayroll',
-      entityId: String(saved._id),
-      after: {
-        month: input.month,
-        teacherId,
-        completedSessionsCount,
-        noShowStudentSessionsCount,
-        noShowTeacherSessionsCount,
-        netVnd,
-      },
-      ip: actor.ip,
-    });
+      let completedSessionsCount = 0;
+      let noShowStudentSessionsCount = 0;
+      let noShowTeacherSessionsCount = 0;
+      let grossVnd = 0;
 
-    results.push({
-      id: String(saved._id),
-      month: saved.month,
-      teacherId: String(saved.teacherId),
-      teacherName: teacher.fullName,
-      completedSessionsCount: saved.completedSessionsCount,
-      noShowStudentSessionsCount: saved.noShowStudentSessionsCount,
-      noShowTeacherSessionsCount: saved.noShowTeacherSessionsCount,
-      ratePerSessionVnd: saved.ratePerSessionVnd,
-      grossVnd: saved.grossVnd,
-      bonusVnd: saved.bonusVnd,
-      deductionVnd: saved.deductionVnd,
-      netVnd: saved.netVnd,
-      status: saved.status,
-      lineItems: saved.lineItems,
-    });
-  }
+      const lineItems: IPayrollLineItem[] = sessions.map((s) => {
+        let amountVnd = 0;
+        if (s.status === 'completed') {
+          completedSessionsCount += 1;
+          amountVnd = rate;
+        } else if (s.status === 'no_show_student') {
+          noShowStudentSessionsCount += 1;
+          amountVnd = Math.round((rate * policies.studentNoShowTeacherPayPercent) / 100);
+        } else {
+          noShowTeacherSessionsCount += 1;
+          amountVnd = 0;
+        }
+        grossVnd += amountVnd;
+        return {
+          sessionId: s._id as unknown as IPayrollLineItem['sessionId'],
+          startAt: s.startAt,
+          sessionStatus: s.status,
+          studentName: studentNameMap.get(String(s.studentId)) ?? 'Học viên',
+          amountVnd,
+        };
+      });
 
-  return results;
+      const bonusVnd = existing?.bonusVnd ?? 0;
+      const deductionVnd = existing?.deductionVnd ?? 0;
+      const netVnd = Math.max(0, grossVnd + bonusVnd - deductionVnd);
+
+      const saved = await TeacherPayroll.findOneAndUpdate(
+        { month: input.month, teacherId, status: 'draft' },
+        {
+          month: input.month,
+          teacherId,
+          completedSessionsCount,
+          noShowStudentSessionsCount,
+          noShowTeacherSessionsCount,
+          ratePerSessionVnd: rate,
+          grossVnd,
+          bonusVnd,
+          deductionVnd,
+          netVnd,
+          lineItems,
+          status: 'draft',
+        },
+        { new: true, upsert: true, session: dbSession ?? undefined },
+      ).lean();
+
+      await new AuditLog({
+        actorId: actor.id,
+        action: 'payroll.generated',
+        entity: 'TeacherPayroll',
+        entityId: String(saved._id),
+        after: {
+          month: input.month,
+          teacherId,
+          completedSessionsCount,
+          noShowStudentSessionsCount,
+          noShowTeacherSessionsCount,
+          netVnd,
+        },
+        ip: actor.ip,
+      }).save({ session: dbSession });
+
+      results.push({
+        id: String(saved._id),
+        month: saved.month,
+        teacherId: String(saved.teacherId),
+        teacherName: teacher.fullName,
+        completedSessionsCount: saved.completedSessionsCount,
+        noShowStudentSessionsCount: saved.noShowStudentSessionsCount,
+        noShowTeacherSessionsCount: saved.noShowTeacherSessionsCount,
+        ratePerSessionVnd: saved.ratePerSessionVnd,
+        grossVnd: saved.grossVnd,
+        bonusVnd: saved.bonusVnd,
+        deductionVnd: saved.deductionVnd,
+        netVnd: saved.netVnd,
+        status: saved.status,
+        lineItems: saved.lineItems,
+      });
+    }
+
+    return results;
+  });
 }
 
 export async function listPayrolls(
@@ -174,7 +195,9 @@ export async function listPayrolls(
 
   const docs = await TeacherPayroll.find(filter).sort({ month: -1, createdAt: -1 }).lean();
   const teacherIds = [...new Set(docs.map((d) => String(d.teacherId)))];
-  const teachers = await User.find({ _id: { $in: teacherIds } }).select('fullName email').lean();
+  const teachers = await User.find({ _id: { $in: teacherIds } })
+    .select('fullName email')
+    .lean();
   const teacherMap = new Map(teachers.map((t) => [String(t._id), t]));
 
   return docs.map((d) => {
@@ -207,28 +230,30 @@ export async function updatePayrollAdjustment(
   input: UpdatePayrollAdjustmentInput,
   actor: { id: string; ip?: string },
 ) {
-  const doc = await TeacherPayroll.findById(payrollId);
-  if (!doc) throw new AppError(404, 'NOT_FOUND', 'Payroll record not found');
-  if (doc.status !== 'draft') {
-    throw new AppError(409, 'PAYROLL_LOCKED', 'Only draft payrolls can be adjusted');
-  }
+  return withTransaction(async (dbSession) => {
+    const doc = await TeacherPayroll.findById(payrollId).session(dbSession);
+    if (!doc) throw new AppError(404, 'NOT_FOUND', 'Payroll record not found');
+    if (doc.status !== 'draft') {
+      throw new AppError(409, 'PAYROLL_LOCKED', 'Only draft payrolls can be adjusted');
+    }
 
-  if (input.bonusVnd !== undefined) doc.bonusVnd = input.bonusVnd;
-  if (input.deductionVnd !== undefined) doc.deductionVnd = input.deductionVnd;
-  if (input.notes !== undefined) doc.notes = input.notes;
-  doc.netVnd = Math.max(0, doc.grossVnd + doc.bonusVnd - doc.deductionVnd);
-  await doc.save();
+    if (input.bonusVnd !== undefined) doc.bonusVnd = input.bonusVnd;
+    if (input.deductionVnd !== undefined) doc.deductionVnd = input.deductionVnd;
+    if (input.notes !== undefined) doc.notes = input.notes;
+    doc.netVnd = Math.max(0, doc.grossVnd + doc.bonusVnd - doc.deductionVnd);
+    await doc.save({ session: dbSession });
 
-  await AuditLog.create({
-    actorId: actor.id,
-    action: 'payroll.adjusted',
-    entity: 'TeacherPayroll',
-    entityId: String(doc._id),
-    after: { bonusVnd: doc.bonusVnd, deductionVnd: doc.deductionVnd, netVnd: doc.netVnd },
-    ip: actor.ip,
+    await new AuditLog({
+      actorId: actor.id,
+      action: 'payroll.adjusted',
+      entity: 'TeacherPayroll',
+      entityId: String(doc._id),
+      after: { bonusVnd: doc.bonusVnd, deductionVnd: doc.deductionVnd, netVnd: doc.netVnd },
+      ip: actor.ip,
+    }).save({ session: dbSession });
+
+    return doc;
   });
-
-  return doc;
 }
 
 export async function advancePayrollStatus(
@@ -236,39 +261,42 @@ export async function advancePayrollStatus(
   nextStatus: 'approved' | 'paid',
   actor: { id: string; ip?: string },
 ) {
-  const doc = await TeacherPayroll.findById(payrollId);
-  if (!doc) throw new AppError(404, 'NOT_FOUND', 'Payroll record not found');
+  const doc = await withTransaction(async (dbSession) => {
+    const doc = await TeacherPayroll.findById(payrollId).session(dbSession);
+    if (!doc) throw new AppError(404, 'NOT_FOUND', 'Payroll record not found');
 
-  const validTransition =
-    (doc.status === 'draft' && nextStatus === 'approved') ||
-    (doc.status === 'approved' && nextStatus === 'paid');
-  if (!validTransition) {
-    throw new AppError(
-      409,
-      'INVALID_STATE',
-      `Cannot transition payroll from ${doc.status} to ${nextStatus}`,
-    );
-  }
+    const validTransition =
+      (doc.status === 'draft' && nextStatus === 'approved') ||
+      (doc.status === 'approved' && nextStatus === 'paid');
+    if (!validTransition) {
+      throw new AppError(
+        409,
+        'INVALID_STATE',
+        `Cannot transition payroll from ${doc.status} to ${nextStatus}`,
+      );
+    }
 
-  const now = new Date();
-  doc.status = nextStatus;
-  if (nextStatus === 'approved') {
-    doc.approvedBy = actor.id as unknown as typeof doc.approvedBy;
-    doc.approvedAt = now;
-  } else {
-    doc.paidAt = now;
-  }
-  await doc.save();
+    const now = new Date();
+    doc.status = nextStatus;
+    if (nextStatus === 'approved') {
+      doc.approvedBy = actor.id as unknown as typeof doc.approvedBy;
+      doc.approvedAt = now;
+    } else {
+      doc.paidAt = now;
+    }
+    await doc.save({ session: dbSession });
 
-  await AuditLog.create({
-    actorId: actor.id,
-    action: `payroll.${nextStatus}`,
-    entity: 'TeacherPayroll',
-    entityId: String(doc._id),
-    after: { month: doc.month, netVnd: doc.netVnd, status: doc.status },
-    ip: actor.ip,
+    await new AuditLog({
+      actorId: actor.id,
+      action: `payroll.${nextStatus}`,
+      entity: 'TeacherPayroll',
+      entityId: String(doc._id),
+      after: { month: doc.month, netVnd: doc.netVnd, status: doc.status },
+      ip: actor.ip,
+    }).save({ session: dbSession });
+
+    return doc;
   });
-
   if (nextStatus === 'paid') {
     await notifyUser({
       userId: String(doc.teacherId),

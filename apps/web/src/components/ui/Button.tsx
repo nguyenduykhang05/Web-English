@@ -11,14 +11,14 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
-  white: "learning-button-white",
-  reward: "learning-button-reward",
+  white: 'learning-button-white',
+  reward: 'learning-button-reward',
   primary:
-    'bg-ink-btn text-ink-btn-text hover:bg-ink-btn-hover border border-transparent',
+    'bg-[var(--primary)] text-white hover:bg-[var(--primary-hover)] border border-transparent',
   accent:
-    'bg-accent text-[var(--accent-text)] hover:bg-accent-hover border border-transparent',
+    'bg-[var(--primary)] text-white hover:bg-[var(--primary-hover)] border border-transparent',
   secondary:
-    'learning-button-secondary',
+    'learning-button-secondary bg-[var(--surface-elevated)] text-[var(--text-primary)] border border-[var(--border)] hover:bg-[var(--surface-hover)]',
   ghost:
     'bg-transparent text-ink-secondary hover:bg-hover hover:text-ink border border-transparent',
   danger:
@@ -26,10 +26,10 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
-  hero: 'learning-button-hero px-6 text-xl gap-3',
-  sm: 'min-h-12 px-3 text-xs rounded-[var(--radius-sm)] gap-1.5',
-  md: 'min-h-12 px-4 text-sm rounded-[var(--radius-md)] gap-2',
-  lg: 'min-h-14 px-5 text-sm rounded-[var(--radius-lg)] gap-2.5',
+  hero: 'learning-button-hero min-h-11 px-5 py-2.5 text-base rounded-[8px] gap-2',
+  sm: 'min-h-8 px-3 py-1.5 text-xs rounded-[6px] gap-1.5',
+  md: 'min-h-9 px-4 py-2 text-sm rounded-[8px] gap-2',
+  lg: 'min-h-10 px-5 py-2.5 text-sm rounded-[8px] gap-2',
 };
 
 export function Button({
@@ -44,10 +44,10 @@ export function Button({
     <button
       type={type}
       className={cn(
-        'learning-button inline-flex items-center justify-center font-bold whitespace-nowrap ui-transition cursor-pointer select-none',
-        'active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none',
+        'learning-button inline-flex items-center justify-center font-medium whitespace-nowrap ui-transition cursor-pointer select-none',
+        'disabled:opacity-50 disabled:pointer-events-none',
         VARIANT_CLASSES[variant],
-        (variant === "primary" || variant === "accent") && "learning-button-primary",
+        (variant === 'primary' || variant === 'accent') && 'learning-button-primary',
         SIZE_CLASSES[size],
         className,
       )}

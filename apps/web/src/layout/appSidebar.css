@@ -1,0 +1,428 @@
+/* Top-Centered Workspace Navigation Bar + Mobile Slide-In Drawer */
+.workspace-shell.has-top-nav {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+
+/* Guard against globals.css button min-width */
+.ws-sidebar button,
+.ws-topbar button {
+  min-width: 0;
+  font-family: inherit;
+}
+
+.ws-sidebar svg,
+.ws-topbar svg {
+  flex-shrink: 0;
+}
+
+/* Sticky Top Navigation Header */
+.ws-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  height: 60px;
+  min-height: 60px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.ws-topbar-inner {
+  width: 100%;
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 0 24px;
+  height: 100%;
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) auto minmax(180px, 1fr);
+  align-items: center;
+  gap: 16px;
+}
+
+.ws-topbar-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  justify-self: start;
+}
+
+.ws-topbar .workspace-menu-button {
+  display: none;
+}
+
+.ws-sidebar-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  text-decoration: none;
+  color: var(--text-primary);
+}
+
+.ws-sidebar-brand-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  line-height: 1.2;
+  min-width: 0;
+}
+
+.ws-sidebar-brand .school-wordmark {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.ws-sidebar-brand .brand-mascot {
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+}
+
+.ws-role-caption {
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: var(--text-muted);
+  margin-top: 1px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Centered Horizontal Tabmenu */
+.ws-topnav {
+  justify-self: center;
+  display: inline-flex;
+  align-items: stretch;
+  gap: 4px;
+  height: 100%;
+  min-width: 0;
+}
+
+.ws-topnav-item {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 12px;
+  height: 100%;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13.5px;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.ws-topnav-item:hover {
+  color: var(--text-primary);
+  background: var(--surface-hover);
+}
+
+.ws-topnav-item[aria-current='page'],
+.ws-topnav-item.is-active {
+  color: var(--accent-text);
+  border-bottom-color: var(--primary);
+  font-weight: 600;
+}
+
+.ws-topnav-item > svg {
+  width: 16px;
+  height: 16px;
+}
+
+.ws-topnav-item .workspace-nav-badge {
+  margin-left: 2px;
+}
+
+/* Compact spacing when admin has 8 tabs */
+.workspace-admin .ws-topnav-item {
+  padding: 0 9px;
+  font-size: 13px;
+  gap: 5px;
+}
+
+/* Right Utility Zone */
+.ws-topbar .workspace-utilities {
+  justify-self: end;
+  margin-left: 0;
+}
+
+.ws-topbar .workspace-notifications,
+.ws-topbar .workspace-account-menu {
+  z-index: 48;
+}
+
+/* Main Content Area */
+.ws-main-column {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
+.ws-main-column .workspace-content {
+  width: 100%;
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 24px 32px 48px;
+}
+
+/* Mobile Slide-In Drawer (hidden on desktop) */
+.ws-sidebar {
+  display: none;
+}
+
+.ws-sidebar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 16px;
+  height: 56px;
+  min-height: 56px;
+  border-bottom: 1px solid var(--border);
+}
+
+.ws-sidebar-close {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.ws-sidebar-nav {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 8px 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ws-nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ws-nav-divider {
+  height: 1px;
+  background: var(--border);
+  margin: 10px 6px;
+}
+
+.ws-nav-item,
+.ws-footer-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13.5px;
+  font-weight: 500;
+  text-decoration: none;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.ws-nav-item:hover,
+.ws-footer-btn:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.ws-nav-item[aria-current='page'] {
+  background: var(--primary-subtle);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.ws-nav-item > svg,
+.ws-footer-btn > svg {
+  width: 18px;
+  height: 18px;
+}
+
+.ws-nav-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ws-sidebar-footer {
+  border-top: 1px solid var(--border);
+  padding: 10px 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ws-sidebar-backdrop {
+  display: none;
+}
+
+/* Responsive Tablet & Mobile */
+@media (max-width: 1180px) {
+  .ws-topbar-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 16px;
+  }
+
+  .ws-topnav {
+    display: none;
+  }
+
+  .ws-topbar .workspace-menu-button {
+    display: inline-flex;
+  }
+
+  .ws-sidebar {
+    display: flex;
+    flex-direction: column;
+    position: fixed;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 268px;
+    height: 100dvh;
+    z-index: 60;
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    transform: translateX(-100%);
+    transition: transform 0.2s ease;
+    box-shadow: none;
+  }
+
+  .ws-sidebar.is-open {
+    transform: translateX(0);
+    box-shadow: 0 20px 48px rgba(0, 0, 0, 0.35);
+  }
+
+  .ws-sidebar-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 55;
+    border: 0;
+    padding: 0;
+    background: rgba(0, 0, 0, 0.45);
+    cursor: pointer;
+  }
+
+  .ws-main-column .workspace-content {
+    padding: 18px 16px 40px;
+  }
+}
+
+/* Zen Mode hides chrome smoothly */
+[data-zen='true'] .ws-sidebar,
+[data-zen='true'] .ws-topbar,
+[data-zen='true'] .ws-sidebar-backdrop {
+  display: none;
+}
+
+[data-zen='true'] .ws-main-column .workspace-content {
+  max-width: 920px;
+  padding-top: 24px;
+  padding-bottom: 84px;
+}
+
+/* Editorial Hairline Underline Sub-tabs (Anti-AI-Slop compliant) */
+.ws-subtabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 20px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 4px;
+}
+
+.ws-subtabs button {
+  min-width: 0;
+  position: relative;
+  padding: 10px 2px 11px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.14s ease, border-color 0.14s ease;
+}
+
+.ws-subtabs button:hover {
+  color: var(--text-primary);
+}
+
+.ws-subtabs button[aria-selected='true'] {
+  color: var(--accent-text);
+  border-bottom-color: var(--primary);
+  font-weight: 600;
+}
+
+.ws-account-links {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 0;
+  margin-bottom: 10px;
+  border-top: 1px solid var(--border-hairline);
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.ws-account-links a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px;
+  border-radius: 7px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--text-primary);
+  text-decoration: none;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.ws-account-links a svg {
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.ws-account-links a:hover {
+  background: var(--surface-hover);
+  color: var(--accent-text);
+}
+
+.ws-account-links a:hover svg {
+  color: var(--accent-text);
+}

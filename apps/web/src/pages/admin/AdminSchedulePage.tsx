@@ -1,398 +1,339 @@
-import { SectionBanner } from '@/components/ui/SectionBanner';
 import { useCallback, useEffect, useState } from 'react';
-import { Calendar, CalendarDays, Clock, RefreshCw, Search, Video, XCircle } from 'lucide-react';
-import { Link } from 'react-router-dom';
-import dayjs from 'dayjs';
-import { apiJson, ensureAdminSession, type ApiSessionDto } from '@/lib/apiClient';
-import { useUIStore } from '@/stores/useUIStore';
-import { Badge } from '@/components/ui/Badge';
+import { Link, useSearchParams } from 'react-router-dom';
+import { RefreshCw } from 'lucide-react';
+import { apiJson, type ApiSessionDto } from '@/lib/apiClient';
 import { Button } from '@/components/ui/Button';
+import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
-import { Panel } from '@/components/ui/Panel';
-import { LoadingSkeleton } from '@/components/ui/States';
+import { ErrorNotice, LoadingSkeleton } from '@/components/ui/States';
+import { useUIStore } from '@/stores/useUIStore';
+import {
+  AdminPage,
+  AdminSection,
+  AdminTabs,
+  AdminSearch,
+  AdminPager,
+  AdminEmpty,
+  AdminSessionTime,
+  SESSION_NAMES,
+  adminDate,
+} from '@/components/admin/AdminWorkspace';
 
-const STATUS_TONES: Record<string, 'neutral' | 'proposed' | 'confirmed' | 'completed' | 'alert'> = {
-  scheduled: 'confirmed',
-  in_progress: 'proposed',
-  completed: 'completed',
-  cancelled: 'alert',
-  late_cancelled: 'alert',
-  no_show_student: 'alert',
-  no_show_teacher: 'alert',
-};
-
-const STATUS_LABELS: Record<string, { vi: string; en: string }> = {
-  scheduled: { vi: 'Đã lên lịch', en: 'Scheduled' },
-  in_progress: { vi: 'Đang diễn ra', en: 'In Progress' },
-  completed: { vi: 'Đã hoàn thành', en: 'Completed' },
-  cancelled: { vi: 'Đã huỷ', en: 'Cancelled' },
-  late_cancelled: { vi: 'Huỷ muộn (<12h)', en: 'Late Cancelled' },
-  no_show_student: { vi: 'Học viên vắng', en: 'Student No-show' },
-  no_show_teacher: { vi: 'Giáo viên vắng', en: 'Teacher No-show' },
-};
+type View = 'upcoming' | 'today' | 'history' | 'all';
+const today = () =>
+  new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
 
 export default function AdminSchedulePage() {
-  const { lang, pushToast } = useUIStore();
-  const [sessions, setSessions] = useState<ApiSessionDto[]>([]);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab = searchParams.get('tab');
+  const view: View = tab === 'today' || tab === 'history' || tab === 'all' ? tab : 'upcoming';
+  const [items, setItems] = useState<ApiSessionDto[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [query, setQuery] = useState('');
+  const [status, setStatus] = useState('');
+  const [date, setDate] = useState('');
   const [loading, setLoading] = useState(true);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all');
-
-  // Cancel modal
-  const [cancelModalSession, setCancelModalSession] = useState<ApiSessionDto | null>(null);
-  const [cancelReason, setCancelReason] = useState('Admin hỗ trợ điều chỉnh lịch');
-  const [cancelling, setCancelling] = useState(false);
-
-  const fetchSessions = useCallback(async () => {
+  const [error, setError] = useState('');
+  const [selected, setSelected] = useState<ApiSessionDto | null>(null);
+  const [cancel, setCancel] = useState(false);
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [formError, setFormError] = useState('');
+  const pushToast = useUIStore((state) => state.pushToast);
+  const load = useCallback(async () => {
     setLoading(true);
-    await ensureAdminSession();
-    const res = await apiJson<{ items: ApiSessionDto[] }>('/api/v1/sessions?limit=100');
-    if (res.ok && res.data?.items) {
-      setSessions(res.data.items);
-    } else {
-      setSessions([]);
-      pushToast({
-        tone: 'danger',
-        title: 'Chưa tải được dữ liệu',
-        description: res.ok ? undefined : res.message,
-      });
-    }
-    setLoading(false);
-  }, []);
-
-  useEffect(() => {
-    void fetchSessions();
-  }, [fetchSessions]);
-
-  const handleCancelSession = async () => {
-    if (!cancelModalSession) return;
-    setCancelling(true);
-
-    await ensureAdminSession();
-    const response = await apiJson<ApiSessionDto>(
-      `/api/v1/sessions/${cancelModalSession.id}/cancel`,
-      {
-        method: 'POST',
-        body: JSON.stringify({ reason: cancelReason }),
-      },
-    );
-
-    if (!response.ok) {
-      setCancelling(false);
-      pushToast({ tone: 'danger', title: 'Chưa hủy được lịch học', description: response.message });
-      return;
-    }
-    setSessions((prev) =>
-      prev.map((s) =>
-        s.id === cancelModalSession.id ? { ...s, status: response.data.status } : s,
-      ),
-    );
-
-    setCancelling(false);
-    setCancelModalSession(null);
-    pushToast({
-      tone: 'success',
-      title: lang === 'vi' ? 'Đã huỷ buổi học thành công' : 'Session cancelled successfully',
+    const params = new URLSearchParams({
+      page: String(page),
+      limit: '20',
+      view: date || view === 'today' ? 'all' : view,
     });
+    if (query.trim()) params.set('q', query.trim());
+    if (status) params.set('status', status);
+    const chosen = date || (view === 'today' ? today() : '');
+    if (chosen) {
+      params.set('from', new Date(chosen + 'T00:00:00+07:00').toISOString());
+      params.set('to', new Date(chosen + 'T23:59:59.999+07:00').toISOString());
+    }
+    const response = await apiJson<{ items: ApiSessionDto[]; meta: { total: number } }>(
+      '/api/v1/sessions?' + params,
+    );
+    if (response.ok) {
+      setItems(response.data.items);
+      setTotal(response.data.meta.total);
+      setError('');
+    } else setError(response.message);
+    setLoading(false);
+  }, [view, query, status, date, page]);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void load();
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [load]);
+  const handleCancel = async () => {
+    if (!selected || busy || reason.trim().length < 3) return;
+    setBusy(true);
+    const response = await apiJson('/api/v1/sessions/' + selected.id + '/cancel', {
+      method: 'POST',
+      body: JSON.stringify({ reason: reason.trim() }),
+    });
+    setBusy(false);
+    if (response.ok) {
+      setSelected(null);
+      pushToast({ tone: 'success', title: 'Đã hủy lịch và cập nhật quyền lợi buổi học' });
+      await load();
+    } else setFormError(response.message);
   };
-
-  const filteredSessions = sessions.filter((s) => {
-    const q = searchQuery.toLowerCase().trim();
-    const matchSearch =
-      !q ||
-      s.title.toLowerCase().includes(q) ||
-      (s.studentName && s.studentName.toLowerCase().includes(q)) ||
-      (s.teacherName && s.teacherName.toLowerCase().includes(q)) ||
-      s.roomCode.toLowerCase().includes(q);
-
-    const matchStatus = statusFilter === 'all' || s.status === statusFilter;
-    return matchSearch && matchStatus;
-  });
-
-  const scheduledCount = sessions.filter((s) => s.status === 'scheduled').length;
-  const inProgressCount = sessions.filter((s) => s.status === 'in_progress').length;
-  const completedCount = sessions.filter((s) => s.status === 'completed').length;
-  const issueCount = sessions.filter((s) =>
-    ['cancelled', 'late_cancelled', 'no_show_student', 'no_show_teacher'].includes(s.status),
-  ).length;
-
+  const canCancel = selected?.status === 'scheduled' && Date.parse(selected.startAt) > Date.now();
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <SectionBanner kind="schedule">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold text-ink flex items-center gap-2.5">
-              <CalendarDays className="h-6 w-6 text-accent" />
-              <span>
-                {lang === 'vi' ? 'Quản lý lịch học tập trung' : 'Centralized Schedule Management'}
-              </span>
-            </h1>
-            <p className="text-sm text-ink-secondary mt-1">
-              {lang === 'vi'
-                ? 'Giám sát toàn bộ các ca học 1-1 trên toàn hệ thống theo thời gian thực (GMT+7).'
-                : 'Monitor all live 1-on-1 sessions across the center in real time (GMT+7).'}
-            </p>
-          </div>
-
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={fetchSessions}
-            disabled={loading}
-            className="gap-1.5"
+    <AdminPage
+      title="Lịch học toàn trung tâm"
+      description="Theo dõi lịch theo giáo viên, học viên và trạng thái. Thời gian hiển thị theo giờ Việt Nam."
+      actions={
+        <Button variant="secondary" disabled={loading} onClick={() => void load()}>
+          <RefreshCw size={15} />
+          Cập nhật lịch
+        </Button>
+      }
+    >
+      {error && <ErrorNotice message={error} onRetry={() => void load()} />}
+      <AdminSection>
+        <AdminTabs
+          value={view}
+          onChange={(value) => {
+            setSearchParams({ tab: value });
+            setDate('');
+            setStatus('');
+            setPage(1);
+          }}
+          label="Khoảng thời gian lịch học"
+          items={[
+            { value: 'upcoming', label: 'Sắp diễn ra' },
+            { value: 'today', label: 'Hôm nay' },
+            { value: 'history', label: 'Lịch sử buổi học' },
+            { value: 'all', label: 'Tất cả' },
+          ]}
+        />
+        <div className="admin-toolbar">
+          <AdminSearch
+            value={query}
+            onChange={(value) => {
+              setQuery(value);
+              setPage(1);
+            }}
+            label="Tìm buổi học"
+            placeholder="Tên giáo viên, học viên hoặc nội dung buổi học…"
+          />
+          <input
+            aria-label="Lọc theo ngày học"
+            type="date"
+            value={date}
+            onChange={(e) => {
+              setDate(e.target.value);
+              setPage(1);
+            }}
+          />
+          <select
+            aria-label="Trạng thái buổi học"
+            value={status}
+            onChange={(e) => {
+              setStatus(e.target.value);
+              setPage(1);
+            }}
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>{lang === 'vi' ? 'Làm mới lịch học' : 'Refresh Sessions'}</span>
-          </Button>
-        </div>
-      </SectionBanner>
-
-      {/* KPI Cards */}
-      <div className="professional-metrics metrics-4 grid grid-cols-2 sm:grid-cols-4 gap-3.5">
-        <Panel className="p-4">
-          <div className="text-xs font-semibold text-ink-secondary">
-            {lang === 'vi' ? 'Tổng số buổi học' : 'Total Sessions'}
-          </div>
-          <div className="text-2xl font-extrabold text-ink mt-1.5">{sessions.length}</div>
-          <div className="text-[11px] text-ink-muted mt-1">
-            {lang === 'vi' ? 'Toàn bộ ca học đã ghi nhận' : 'All recorded sessions'}
-          </div>
-        </Panel>
-
-        <Panel className="p-4">
-          <div className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-            {lang === 'vi' ? 'Đã lên lịch & Sắp tới' : 'Scheduled & Upcoming'}
-          </div>
-          <div className="text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 mt-1.5">
-            {scheduledCount + inProgressCount}
-          </div>
-          <div className="text-[11px] text-ink-muted mt-1">
-            {inProgressCount > 0 ? (
-              <span className="text-amber-500 font-bold animate-pulse">
-                {inProgressCount} ca đang trong lớp
-              </span>
-            ) : lang === 'vi' ? (
-              'Chờ giờ mở lớp T-10'
-            ) : (
-              'Waiting room T-10'
-            )}
-          </div>
-        </Panel>
-
-        <Panel className="p-4">
-          <div className="text-xs font-semibold text-sky-600 dark:text-sky-400">
-            {lang === 'vi' ? 'Đã hoàn thành' : 'Completed'}
-          </div>
-          <div className="text-2xl font-extrabold text-sky-600 dark:text-sky-400 mt-1.5">
-            {completedCount}
-          </div>
-          <div className="text-[11px] text-ink-muted mt-1">
-            {lang === 'vi' ? 'Đã trừ ledger consume' : 'Ledger consumed'}
-          </div>
-        </Panel>
-
-        <Panel className="p-4">
-          <div className="text-xs font-semibold text-rose-600 dark:text-rose-400">
-            {lang === 'vi' ? 'Huỷ hoặc Vắng mặt' : 'Cancelled / No-show'}
-          </div>
-          <div className="text-2xl font-extrabold text-rose-600 dark:text-rose-400 mt-1.5">
-            {issueCount}
-          </div>
-          <div className="text-[11px] text-ink-muted mt-1">
-            {lang === 'vi' ? 'Cần hỗ trợ & kiểm tra' : 'Requires audit'}
-          </div>
-        </Panel>
-      </div>
-
-      {/* Filters and Search Bar */}
-      <Panel className="p-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="relative flex-1 min-w-[220px]">
-            <Search className="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={
-                lang === 'vi'
-                  ? 'Tìm theo tên giáo viên, học viên, tiêu đề ca học...'
-                  : 'Search by teacher, student, session title...'
-              }
-              className="w-full h-9 pl-9 pr-3 rounded-[var(--radius-md)] bg-surface border border-hairline text-sm text-ink focus:border-accent"
-            />
-          </div>
-
-          <div className="flex items-center gap-2">
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="h-9 px-3 rounded-[var(--radius-md)] bg-surface border border-hairline text-xs font-medium text-ink focus:border-accent"
+            <option value="">Tất cả trạng thái</option>
+            {Object.entries(SESSION_NAMES).map(([value, label]) => (
+              <option value={value} key={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+          {(query || status || date) && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setQuery('');
+                setStatus('');
+                setDate('');
+                setPage(1);
+              }}
             >
-              <option value="all">{lang === 'vi' ? 'Tất cả trạng thái' : 'All Statuses'}</option>
-              <option value="scheduled">Đã lên lịch (Scheduled)</option>
-              <option value="in_progress">Đang diễn ra (In Progress)</option>
-              <option value="completed">Đã hoàn thành (Completed)</option>
-              <option value="cancelled">Đã huỷ (Cancelled)</option>
-              <option value="late_cancelled">Huỷ muộn (Late Cancel)</option>
-              <option value="no_show_student">Học viên vắng (Student No-show)</option>
-              <option value="no_show_teacher">Giáo viên vắng (Teacher No-show)</option>
-            </select>
-          </div>
+              Xóa bộ lọc
+            </Button>
+          )}
         </div>
-      </Panel>
-
-      {/* Sessions Table */}
-      <Panel className="overflow-hidden">
         {loading ? (
-          <div className="p-6">
-            <LoadingSkeleton rows={4} />
+          <div className="admin-body">
+            <LoadingSkeleton rows={5} />
           </div>
-        ) : filteredSessions.length === 0 ? (
-          <div className="p-12 text-center text-ink-muted">
-            <Calendar className="h-10 w-10 mx-auto text-ink-muted/50 mb-3" />
-            <p className="font-semibold text-base text-ink">
-              {lang === 'vi' ? 'Không tìm thấy ca học phù hợp' : 'No sessions found'}
-            </p>
-          </div>
+        ) : !items.length ? (
+          <AdminEmpty
+            title="Không có buổi học phù hợp"
+            description="Lịch xuất hiện sau khi đặt buổi học thành công hoặc yêu cầu lịch được giáo viên xác nhận."
+          />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-subtle/70 border-b border-hairline text-xs font-semibold text-ink-secondary">
+          <div className="admin-table-scroll">
+            <table className="admin-table">
+              <thead>
                 <tr>
-                  <th className="py-3 px-4">
-                    {lang === 'vi' ? 'Thời gian (GMT+7)' : 'Time (GMT+7)'}
-                  </th>
-                  <th className="py-3 px-4">
-                    {lang === 'vi' ? 'Nội dung ca học' : 'Session Content'}
-                  </th>
-                  <th className="py-3 px-4">{lang === 'vi' ? 'Giáo viên 1-1' : 'Teacher'}</th>
-                  <th className="py-3 px-4">{lang === 'vi' ? 'Học viên' : 'Student'}</th>
-                  <th className="py-3 px-4">{lang === 'vi' ? 'Trạng thái' : 'Status'}</th>
-                  <th className="py-3 px-4 text-right">{lang === 'vi' ? 'Thao tác' : 'Action'}</th>
+                  <th>Thời gian</th>
+                  <th>Nội dung buổi học</th>
+                  <th>Giáo viên / Học viên</th>
+                  <th>Trạng thái</th>
+                  <th className="admin-row-actions">Thao tác</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-hairline">
-                {filteredSessions.map((ss) => {
-                  const startTime = dayjs(ss.startAt).format('HH:mm - DD/MM/YYYY');
-                  const statusInfo = STATUS_LABELS[ss.status] || { vi: ss.status, en: ss.status };
-                  const isCancelable = ss.status === 'scheduled';
-
-                  return (
-                    <tr key={ss.id} className="hover:bg-subtle/50 transition-colors">
-                      <td className="py-3.5 px-4 whitespace-nowrap">
-                        <div className="font-bold text-ink flex items-center gap-1.5">
-                          <Clock className="h-3.5 w-3.5 text-accent" />
-                          <span>{startTime}</span>
-                        </div>
-                        <div className="text-[11px] text-ink-muted mt-0.5">
-                          {ss.durationMinutes} {lang === 'vi' ? 'phút' : 'mins'}
-                          {ss.isTrial && (
-                            <span className="ml-1.5 text-amber-600 dark:text-amber-400 font-semibold">
-                              (Học thử)
-                            </span>
-                          )}
-                        </div>
-                      </td>
-
-                      <td className="py-3.5 px-4">
-                        <div className="font-bold text-ink text-sm">{ss.title}</div>
-                        <div className="text-xs text-ink-muted font-mono mt-0.5">
-                          Phòng: {ss.roomCode}
-                        </div>
-                      </td>
-
-                      <td className="py-3.5 px-4">
-                        <div className="font-semibold text-ink">
-                          {ss.teacherName || 'Giáo viên'}
-                        </div>
-                        <div className="text-[11px] text-ink-muted">{ss.teacherTimezone}</div>
-                      </td>
-
-                      <td className="py-3.5 px-4">
-                        <div className="font-semibold text-ink">{ss.studentName || 'Học viên'}</div>
-                        <div className="text-[11px] text-ink-muted">{ss.studentTimezone}</div>
-                      </td>
-
-                      <td className="py-3.5 px-4">
-                        <Badge tone={STATUS_TONES[ss.status] || 'neutral'}>
-                          {lang === 'vi' ? statusInfo.vi : statusInfo.en}
-                        </Badge>
-                      </td>
-
-                      <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                        <div className="flex items-center justify-end gap-2">
-                          <Link to={`/classroom/${ss.id}`}>
-                            <Button variant="secondary" size="sm" className="gap-1">
-                              <Video className="h-3.5 w-3.5 text-accent" />
-                              <span>{lang === 'vi' ? 'Vào phòng' : 'Classroom'}</span>
-                            </Button>
-                          </Link>
-
-                          {isCancelable && (
-                            <Button
-                              variant="danger"
-                              size="sm"
-                              onClick={() => setCancelModalSession(ss)}
-                              className="gap-1"
-                            >
-                              <XCircle className="h-3.5 w-3.5" />
-                              <span>{lang === 'vi' ? 'Huỷ ca' : 'Cancel'}</span>
-                            </Button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
+              <tbody>
+                {items.map((item) => (
+                  <tr key={item.id}>
+                    <td className="admin-number">
+                      <AdminSessionTime
+                        startAt={item.startAt}
+                        durationMinutes={item.durationMinutes}
+                        isTrial={item.isTrial}
+                      />
+                    </td>
+                    <td>
+                      <strong>{item.title}</strong>
+                      <small>Mã phòng: {item.roomCode}</small>
+                    </td>
+                    <td>
+                      <strong>{item.teacherName || 'Chưa có tên giáo viên'}</strong>
+                      <small>{item.studentName || 'Chưa có tên học viên'}</small>
+                    </td>
+                    <td>
+                      <Badge
+                        tone={
+                          item.status === 'completed'
+                            ? 'completed'
+                            : item.status === 'in_progress'
+                              ? 'proposed'
+                              : item.status === 'scheduled'
+                                ? 'confirmed'
+                                : 'neutral'
+                        }
+                      >
+                        {SESSION_NAMES[item.status] || item.status}
+                      </Badge>
+                    </td>
+                    <td className="admin-row-actions">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => {
+                          setSelected(item);
+                          setCancel(false);
+                          setReason('');
+                          setFormError('');
+                        }}
+                      >
+                        Chi tiết
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
         )}
-      </Panel>
-
-      {/* Cancel Session Modal */}
-      {cancelModalSession && (
-        <Modal
-          open={Boolean(cancelModalSession)}
-          onClose={() => setCancelModalSession(null)}
-          title={lang === 'vi' ? 'Xác nhận huỷ ca học' : 'Confirm Session Cancellation'}
-        >
-          <div className="space-y-4">
-            <p className="text-sm text-ink-secondary leading-relaxed">
-              {lang === 'vi'
-                ? `Bạn đang thực hiện quyền Admin để huỷ ca học "${cancelModalSession.title}" (${dayjs(cancelModalSession.startAt).format('HH:mm DD/MM/YYYY')}). Hệ thống sẽ xử lý hoàn/trừ buổi theo chính sách huỷ.`
-                : 'Cancelling this session under admin privileges.'}
-            </p>
-
-            <div>
-              <label className="block text-xs font-semibold text-ink mb-1">
-                {lang === 'vi' ? 'Lý do huỷ buổi học' : 'Cancellation Reason'}
-              </label>
-              <textarea
-                required
-                rows={3}
-                value={cancelReason}
-                onChange={(e) => setCancelReason(e.target.value)}
-                className="w-full p-2.5 rounded-[var(--radius-md)] bg-surface border border-hairline text-sm text-ink focus:border-accent"
-              />
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2">
-              <Button variant="secondary" onClick={() => setCancelModalSession(null)}>
-                {lang === 'vi' ? 'Đóng' : 'Close'}
+        <AdminPager page={page} total={total} limit={20} onChange={setPage} disabled={loading} />
+      </AdminSection>
+      <Modal
+        open={Boolean(selected)}
+        onClose={() => {
+          if (!busy) setSelected(null);
+        }}
+        title={cancel ? 'Hủy buổi học' : 'Thông tin buổi học'}
+      >
+        {selected && (
+          <form
+            className="admin-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleCancel();
+            }}
+          >
+            <dl className="admin-dialog-summary">
+              {[
+                ['Nội dung', selected.title],
+                ['Giáo viên', selected.teacherName || 'Chưa có thông tin'],
+                ['Học viên', selected.studentName || 'Chưa có thông tin'],
+                ['Bắt đầu', adminDate(selected.startAt)],
+                ['Kết thúc', adminDate(selected.endAt)],
+                ['Trạng thái', SESSION_NAMES[selected.status] || selected.status],
+              ].map(([label, value]) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>{value}</dd>
+                </div>
+              ))}
+            </dl>
+            {!cancel && (
+              <p className="admin-note">
+                Phòng học dành riêng cho giáo viên và học viên được phân công. Quản trị viên theo
+                dõi và hỗ trợ lịch tại đây.
+              </p>
+            )}
+            {cancel && (
+              <>
+                <p className="admin-note">
+                  Khung giờ sẽ được mở lại. Hệ thống ghi nhận lý do và áp dụng chính sách quyền lợi
+                  buổi học của gói.
+                </p>
+                <label>
+                  Lý do hủy
+                  <textarea
+                    required
+                    minLength={3}
+                    maxLength={500}
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                  />
+                </label>
+              </>
+            )}
+            {formError && (
+              <p className="admin-error" role="alert">
+                {formError}
+              </p>
+            )}
+            <div className="admin-dialog-actions">
+              <Button variant="secondary" disabled={busy} onClick={() => setSelected(null)}>
+                Đóng
               </Button>
-              <Button
-                variant="danger"
-                onClick={handleCancelSession}
-                disabled={cancelling || !cancelReason.trim()}
+              {canCancel &&
+                (cancel ? (
+                  <Button
+                    variant="danger"
+                    type="submit"
+                    disabled={busy || reason.trim().length < 3}
+                  >
+                    {busy ? 'Đang hủy…' : 'Xác nhận hủy buổi học'}
+                  </Button>
+                ) : (
+                  <Button variant="danger" onClick={() => setCancel(true)}>
+                    Hủy lịch này
+                  </Button>
+                ))}
+            </div>
+            {!cancel && (
+              <Link
+                className="admin-link"
+                to={'/admin/students?q=' + encodeURIComponent(selected.studentName || '')}
               >
-                {cancelling ? '...' : lang === 'vi' ? 'Xác nhận huỷ' : 'Confirm Cancel'}
-              </Button>
-            </div>
-          </div>
-        </Modal>
-      )}
-    </div>
+                Tra cứu hồ sơ học viên →
+              </Link>
+            )}
+          </form>
+        )}
+      </Modal>
+    </AdminPage>
   );
 }

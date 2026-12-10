@@ -1,11 +1,14 @@
 import type { NextFunction, Request, Response } from 'express';
 import {
+  AutoScheduleEnrollmentSchema,
   ConfirmManualPaymentSchema,
   CreateEnrollmentSchema,
   FreezeEnrollmentSchema,
   RefundInvoiceSchema,
+  SubmitPaymentProofSchema,
 } from '@webenglish/shared';
 import { AppError } from '../../../middleware/errorHandler.js';
+import { autoScheduleEnrollment } from '../services/autoSchedule.service.js';
 import {
   cancelPendingEnrollment,
   confirmManualPayment,
@@ -15,9 +18,15 @@ import {
   listEnrollmentsForActor,
   listInvoicesAndPayments,
   refundInvoiceOrEnrollment,
+  previewInvoiceRefund,
+  submitInvoicePaymentProof,
   unfreezeEnrollment,
 } from '../services/enrollment.service.js';
 import { matchTeachersForStudent } from '../services/matching.service.js';
+
+export async function previewRefundController(req: Request, res: Response, next: NextFunction) {
+  try { res.json({ data: await previewInvoiceRefund(req.params.id) }); } catch (error) { next(error); }
+}
 
 export async function listEnrollmentsController(req: Request, res: Response, next: NextFunction) {
   try {
@@ -96,6 +105,25 @@ export async function refundInvoiceController(req: Request, res: Response, next:
   }
 }
 
+export async function submitPaymentProofController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    if (!req.user) throw new AppError(401, 'UNAUTHORIZED', 'Unauthorized');
+    const body = SubmitPaymentProofSchema.parse(req.body);
+    const data = await submitInvoicePaymentProof(req.params.id, body, {
+      id: req.user.id,
+      role: req.user.role,
+      ip: req.ip,
+    });
+    res.json({ data });
+  } catch (err) {
+    next(err);
+  }
+}
+
 export async function vnpayIpnController(req: Request, res: Response, next: NextFunction) {
   try {
     const rawParams =
@@ -119,6 +147,25 @@ export async function freezeEnrollmentController(req: Request, res: Response, ne
       ip: req.ip,
     });
     res.json({ data });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function autoScheduleEnrollmentController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    if (!req.user) throw new AppError(401, 'UNAUTHORIZED', 'Unauthorized');
+    const body = AutoScheduleEnrollmentSchema.parse(req.body ?? {});
+    const data = await autoScheduleEnrollment(req.params.id, body, {
+      id: req.user.id,
+      role: req.user.role,
+      ip: req.ip,
+    });
+    res.status(201).json({ data });
   } catch (err) {
     next(err);
   }

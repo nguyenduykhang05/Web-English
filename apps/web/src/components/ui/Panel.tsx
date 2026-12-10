@@ -13,8 +13,8 @@ export function Panel({ children, className, padded = true, soft = false, ...pro
     <section
       {...props}
       className={cn(
-        'learning-card border-2 border-hairline rounded-[var(--radius-card)] ui-transition',
-        soft ? 'surface-bezel' : 'bg-surface',
+        'learning-card border border-hairline rounded-[var(--radius-card)] ui-transition',
+        soft ? 'bg-subtle' : 'bg-surface',
         padded && 'p-5 sm:p-6',
         className,
       )}

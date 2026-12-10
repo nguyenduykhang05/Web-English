@@ -166,4 +166,25 @@ describe('Learning library restoration and private vocabulary integrity', () => 
     expect(result.definitionEn).toBe('');
     expect(result.exampleEn).toBe('');
   });
+
+  it('backfills isSystem on legacy system media lessons without ownerUserId and still rejects private slug collisions', async () => {
+    await restoreLearningContent();
+    await PracticeMediaLesson.collection.updateOne(
+      { slug: 'voa-welcome-anna-a1' },
+      { $unset: { isSystem: '' }, $set: { topic: 'Legacy Topic' } },
+    );
+
+    await restoreLearningContent();
+    const restored = await PracticeMediaLesson.findOne({ slug: 'voa-welcome-anna-a1' }).lean();
+    expect(restored?.isSystem).toBe(true);
+    expect(restored?.topic).toBe('Legacy Topic');
+
+    await PracticeMediaLesson.collection.updateOne(
+      { slug: 'voa-welcome-anna-a1' },
+      { $set: { isSystem: false } },
+    );
+    await expect(restoreLearningContent()).rejects.toThrow(
+      'Curriculum slug belongs to a private media lesson',
+    );
+  });
 });

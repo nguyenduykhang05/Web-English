@@ -43,6 +43,7 @@ export async function getAvailableSlotsController(
       days: query.days,
       durationMinutes: query.durationMinutes,
       studentTimezone: req.user?.timezone,
+      excludeSessionId: query.excludeSessionId,
     });
     res.json({ data });
   } catch (err) {

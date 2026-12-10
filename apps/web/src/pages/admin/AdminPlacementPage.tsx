@@ -1,4 +1,5 @@
-import { SectionBanner } from '@/components/ui/SectionBanner';
+import { AdminPage, AdminSection, AdminTabs, AdminSearch, AdminEmpty } from '@/components/admin/AdminWorkspace';
+import { ErrorNotice } from '@/components/ui/States';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -21,10 +22,8 @@ import {
   ListPlus,
   Plus,
   ShieldCheck,
-  Sparkles,
   Trash2,
   UserCheck,
-  Users,
   X,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
@@ -328,12 +327,15 @@ D. Frozen snacks
 Đáp án: B`;
 
 export default function AdminPlacementPage() {
-  const { lang, pushToast } = useUIStore();
-  const [activeTab, setActiveTab] = useState<'tests' | 'submissions'>('submissions');
+  const { pushToast } = useUIStore();
+  const [activeTab, setActiveTab] = useState<'tests' | 'submissions' | 'bank'>('submissions');
   const [tests, setTests] = useState<ApiPlacementTestDto[]>([]);
   const [submissions, setSubmissions] = useState<ApiPlacementSubmissionDto[]>([]);
   const [teachers, setTeachers] = useState<ApiTeacherStub[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [submissionStatus, setSubmissionStatus] = useState('submitted');
+  const [search, setSearch] = useState('');
 
   // Modal create/edit test
   const [showCreateTestModal, setShowCreateTestModal] = useState(false);
@@ -365,9 +367,10 @@ export default function AdminPlacementPage() {
       const [testsRes, subsRes, teachersRes] = await Promise.all([
         apiJson<ApiPlacementTestDto[]>('/api/v1/learning-paths/placement-tests/admin'),
         apiJson<ApiPlacementSubmissionDto[]>('/api/v1/learning-paths/placement-submissions'),
-        apiJson<{ items: ApiTeacherStub[] }>('/api/v1/teachers'),
+        apiJson<{ items: ApiTeacherStub[] }>('/api/v1/teachers?limit=100'),
       ]);
 
+      setLoadError(!testsRes.ok ? testsRes.message : !subsRes.ok ? subsRes.message : !teachersRes.ok ? teachersRes.message : '');
       if (testsRes.ok) {
         const list = Array.isArray(testsRes.data) ? testsRes.data : [];
         setTests(list);
@@ -809,6 +812,7 @@ export default function AdminPlacementPage() {
   const safeTests = Array.isArray(tests) ? tests : [];
   const safeTeachers = Array.isArray(teachers) ? teachers : [];
   const pendingSubmissionsCount = safeSubmissions.filter((s) => s.status === 'submitted').length;
+  const visibleSubmissions = safeSubmissions.filter(sub => (submissionStatus === 'all' || sub.status === submissionStatus) && [sub.studentName, sub.studentEmail, sub.testTitle].some(value => value?.toLocaleLowerCase('vi').includes(search.trim().toLocaleLowerCase('vi'))));
   const totalQuestionsCount = newSections.reduce(
     (sum, s) => sum + (s.questions ? s.questions.length : 0),
     0,
@@ -816,76 +820,22 @@ export default function AdminPlacementPage() {
   const maxIeltsBand = calculateIeltsBand(totalQuestionsCount, totalQuestionsCount);
 
   return (
-    <div className="space-y-6">
-      <DiagnosticBankPanel />
-      {/* Top Banner & Header */}
-      <SectionBanner kind="insight">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold text-ink flex items-center gap-2.5">
-              <Award className="h-6 w-6 text-accent" />
-              <span>
-                {lang === 'vi'
-                  ? 'Đề kiểm tra đầu vào & Phân công chấm bài'
-                  : 'Placement Tests & Grading'}
-              </span>
-            </h1>
-            <p className="text-sm text-ink-secondary mt-0.5">
-              {lang === 'vi'
-                ? 'Tự soạn đề thi tiếng Anh chấm điểm theo thang IELTS (Band 1.0 - 9.0), dán đề nhanh từ Word/PDF và phân công giảng viên chấm điểm.'
-                : 'Author IELTS diagnostic tests (Band 1.0 - 9.0), paste raw Word/PDF tests, manage submissions and assign teachers.'}
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <Button
-              variant="primary"
-              size="md"
-              onClick={handleOpenCreateModal}
-              className="font-bold shadow-sm"
-            >
-              <FilePlus className="h-4 w-4 mr-1.5" />
-              <span>Thêm đề kiểm tra mới</span>
-            </Button>
-          </div>
-        </div>
-      </SectionBanner>
-
-      {/* Tabs */}
-      <div className="flex items-center gap-2 border-b border-hairline pb-2">
-        <button
-          type="button"
-          onClick={() => setActiveTab('submissions')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ui-transition cursor-pointer ${
-            activeTab === 'submissions'
-              ? 'bg-accent text-white shadow-xs'
-              : 'text-ink-secondary hover:bg-subtle hover:text-ink'
-          }`}
-        >
-          <Users className="h-4 w-4" />
-          <span>Bài nộp của Học viên ({safeSubmissions.length})</span>
-          {pendingSubmissionsCount > 0 && (
-            <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-slate-900 text-[11px] font-extrabold">
-              {pendingSubmissionsCount} chờ phân công
-            </span>
-          )}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('tests')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ui-transition cursor-pointer ${
-            activeTab === 'tests'
-              ? 'bg-accent text-white shadow-xs'
-              : 'text-ink-secondary hover:bg-subtle hover:text-ink'
-          }`}
-        >
-          <FileText className="h-4 w-4" />
-          <span>Danh sách Đề thi ({safeTests.length})</span>
-        </button>
-      </div>
-
-      {loading ? (
+    <AdminPage title="Kiểm tra & đánh giá" description="Phân công chấm bài, quản lý đề kiểm tra và theo dõi kết quả năng lực."
+      actions={<Button onClick={handleOpenCreateModal}><FilePlus size={15} />Thêm đề kiểm tra mới</Button>}>
+      {loadError && <ErrorNotice message={loadError} onRetry={() => void loadData()} />}
+      <AdminSection>
+        <AdminTabs value={activeTab} onChange={setActiveTab} items={[
+          { value: 'submissions', label: 'Bài nộp & phân công', count: pendingSubmissionsCount },
+          { value: 'tests', label: 'Đề kiểm tra', count: safeTests.length },
+          { value: 'bank', label: 'Ngân hàng câu hỏi' },
+        ]} />
+        {activeTab === 'submissions' && <div className="admin-toolbar">
+          <AdminSearch value={search} onChange={setSearch} label="Tìm bài kiểm tra" placeholder="Tên học viên, email hoặc đề kiểm tra…" />
+          <select aria-label="Trạng thái bài kiểm tra" value={submissionStatus} onChange={event => setSubmissionStatus(event.target.value)}>
+            <option value="submitted">Chờ phân công</option><option value="assigned">Đang chấm</option><option value="graded">Đã chấm / Lịch sử</option><option value="all">Tất cả bài nộp</option>
+          </select>
+        </div>}
+      {activeTab === 'bank' ? <DiagnosticBankPanel /> : loading ? (
         <Panel className="py-12 text-center text-sm text-ink-muted flex flex-col items-center gap-3">
           <div className="h-6 w-6 border-2 border-accent border-t-transparent rounded-full animate-spin" />
           <span>Đang tải dữ liệu học vụ...</span>
@@ -893,13 +843,12 @@ export default function AdminPlacementPage() {
       ) : activeTab === 'submissions' ? (
         /* Submissions & Assign Table */
         <div className="space-y-4">
-          {safeSubmissions.length === 0 ? (
-            <Panel className="py-12 text-center text-ink-muted text-sm">
-              Chưa có bài nộp kiểm tra đầu vào nào từ học viên.
-            </Panel>
+          {visibleSubmissions.length === 0 ? (
+            <AdminEmpty title="Không có bài nộp trong mục này"
+              description="Chọn trạng thái khác để xem bài đang chấm hoặc lịch sử đánh giá." />
           ) : (
-            <div className="overflow-x-auto rounded-2xl border border-hairline bg-surface">
-              <table className="w-full text-left text-xs border-collapse">
+            <div className="admin-table-scroll">
+              <table className="admin-table">
                 <thead>
                   <tr className="border-b border-hairline bg-subtle/60 text-ink-secondary font-semibold">
                     <th className="py-3 px-4">Học viên</th>
@@ -912,7 +861,7 @@ export default function AdminPlacementPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-hairline">
-                  {safeSubmissions.map((sub) => {
+                  {visibleSubmissions.map((sub) => {
                     const isGraded = sub.status === 'graded';
                     const isAssigned = sub.status === 'assigned';
 
@@ -934,8 +883,8 @@ export default function AdminPlacementPage() {
                         <td className="py-3.5 px-4">
                           {sub.overallScore !== undefined ? (
                             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-extrabold text-xs">
-                              IELTS Band {sub.overallScore} (
-                              {sub.cefrLevel || (sub.overallScore <= 1.0 ? 'A1' : 'B1')})
+                              Điểm {sub.overallScore}/100 (
+                              {sub.cefrLevel || 'Chưa xác nhận CEFR'})
                             </span>
                           ) : (
                             <span className="text-ink-muted font-mono">Chờ chấm điểm</span>
@@ -945,7 +894,7 @@ export default function AdminPlacementPage() {
                           {isGraded ? (
                             <Badge tone="completed">
                               <CheckCircle2 className="h-3 w-3 mr-1 inline" />
-                              Đã chấm: Band {sub.overallScore}
+                              Đã chấm · {sub.overallScore}/100
                             </Badge>
                           ) : isAssigned ? (
                             <Badge tone="confirmed">
@@ -1018,7 +967,7 @@ export default function AdminPlacementPage() {
                               onClick={() => setGradingTarget(sub)}
                               className="font-bold shrink-0 text-xs bg-accent text-white hover:opacity-95 shadow-xs"
                             >
-                              <Sparkles className="h-3 w-3 mr-1" />
+                              <FileText className="h-3 w-3 mr-1" />
                               <span>{isGraded ? 'Xem lại nhận xét' : 'Xem & Chấm'}</span>
                             </Button>
                           </div>
@@ -1034,7 +983,8 @@ export default function AdminPlacementPage() {
       ) : (
         /* Tests Management Table */
         <div className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="admin-placement-library">
+            {!safeTests.length && <AdminEmpty title="Chưa có đề kiểm tra" description="Thêm đề theo mục tiêu đào tạo trước khi nhận bài làm của học viên." />}
             {safeTests.map((test) => {
               const qCount = test.sections?.flatMap((s) => s.questions)?.length || 0;
 
@@ -1065,9 +1015,9 @@ export default function AdminPlacementPage() {
 
                     {/* IELTS Scale Badge */}
                     <div className="flex flex-wrap gap-1.5 pt-1">
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-blue-500/15 text-blue-600 dark:text-blue-400 text-[11px] font-bold">
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-[var(--primary-subtle)] text-[var(--accent-text)] text-[11px] font-bold">
                         <Award className="h-3 w-3" />
-                        {qCount} câu hỏi · Thang điểm IELTS Band (1.0 - 9.0)
+                        {qCount} câu hỏi · Kiểm tra năng lực theo mục tiêu
                       </span>
                     </div>
 
@@ -1117,10 +1067,11 @@ export default function AdminPlacementPage() {
         </div>
       )}
 
+      </AdminSection>
       {/* Modal: IELTS Test Builder & Raw Text Importer */}
       {showCreateTestModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/75 backdrop-blur-xs overflow-y-auto">
-          <div className="relative w-full max-w-4xl lg:max-w-5xl rounded-3xl bg-surface border border-hairline shadow-2xl p-4 sm:p-6 space-y-4 my-auto max-h-[94vh] flex flex-col">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-[var(--modal-backdrop)] overflow-y-auto">
+          <div className="relative w-full max-w-4xl lg:max-w-5xl rounded-[12px] bg-surface border border-hairline shadow-[0_24px_48px_rgba(0,0,0,0.45)] p-4 sm:p-6 space-y-4 my-auto max-h-[94vh] flex flex-col">
             {/* Modal Header */}
             <div className="flex items-center justify-between border-b border-hairline pb-3 shrink-0">
               <div className="flex items-center gap-2.5">
@@ -1131,8 +1082,8 @@ export default function AdminPlacementPage() {
                   <h3 className="text-base sm:text-lg font-bold text-ink">
                     <span>
                       {editingTestId
-                        ? 'Biên soạn & Chỉnh sửa đề thi IELTS'
-                        : 'Tạo mới đề kiểm tra năng lực IELTS'}
+                        ? 'Biên soạn & chỉnh sửa đề kiểm tra'
+                        : 'Tạo đề kiểm tra năng lực'}
                     </span>
                   </h3>
                   <p className="text-xs text-ink-secondary">
@@ -1216,7 +1167,7 @@ export default function AdminPlacementPage() {
                   onClick={() => setModalTab('paste')}
                   className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-bold ui-transition cursor-pointer ${
                     modalTab === 'paste'
-                      ? 'bg-blue-600 text-white shadow-xs'
+                      ? 'bg-[var(--primary)] text-white shadow-xs'
                       : 'text-ink-secondary hover:bg-subtle hover:text-ink'
                   }`}
                 >
@@ -1264,7 +1215,7 @@ export default function AdminPlacementPage() {
                         onClick={handleAddSection}
                         className="px-3 py-1.5 rounded-xl bg-surface border border-hairline hover:bg-subtle text-ink font-bold text-xs ui-transition cursor-pointer flex items-center gap-1"
                       >
-                        <ListPlus className="h-3.5 w-3.5 text-blue-500" />
+                        <ListPlus className="h-3.5 w-3.5 text-[var(--accent-text)]" />
                         <span>+ Thêm Phần thi (Part)</span>
                       </button>
 
@@ -1308,7 +1259,7 @@ export default function AdminPlacementPage() {
                           onClick={() => setModalTab('paste')}
                           className="font-bold"
                         >
-                          <ClipboardPaste className="h-4 w-4 mr-1 text-blue-500" />
+                          <ClipboardPaste className="h-4 w-4 mr-1 text-[var(--accent-text)]" />
                           <span>Dán văn bản từ Word / PDF</span>
                         </Button>
                       </div>
@@ -1401,7 +1352,7 @@ export default function AdminPlacementPage() {
 
                                   <div>
                                     <label className="block font-semibold text-ink mb-1 flex items-center gap-1">
-                                      <Headphones className="h-3.5 w-3.5 text-blue-500" />
+                                      <Headphones className="h-3.5 w-3.5 text-[var(--accent-text)]" />
                                       <span>Link file âm thanh nghe (Audio MP3) - Tùy chọn</span>
                                     </label>
                                     <input
@@ -1417,7 +1368,7 @@ export default function AdminPlacementPage() {
 
                                   <div className="md:col-span-2">
                                     <label className="block font-semibold text-ink mb-1 flex items-center gap-1">
-                                      <BookOpen className="h-3.5 w-3.5 text-purple-500" />
+                                      <BookOpen className="h-3.5 w-3.5 text-[var(--accent-text)]" />
                                       <span>
                                         Đoạn văn đọc hiểu hoặc ngữ cảnh bài thi (Tùy chọn)
                                       </span>
@@ -1663,7 +1614,7 @@ export default function AdminPlacementPage() {
 
                                       {/* Case 3: Short answer / Essay rubric */}
                                       {q.questionType === 'short_answer' && (
-                                        <div className="p-3 rounded-xl bg-purple-500/10 border border-purple-500/30 space-y-1.5">
+                                        <div className="p-3 rounded-[8px] bg-[var(--primary-subtle)] border border-[var(--accent-border)] space-y-1.5">
                                           <label className="block font-bold text-ink">
                                             Gợi ý đáp án &amp; Tiêu chí chấm cho Giáo viên:
                                           </label>
@@ -1708,7 +1659,7 @@ export default function AdminPlacementPage() {
                                       onClick={() => handleAddQuestion(sIdx, 'short_answer')}
                                       className="px-3 py-1.5 rounded-xl bg-surface border border-hairline hover:bg-subtle text-ink font-bold text-xs ui-transition cursor-pointer flex items-center gap-1.5"
                                     >
-                                      <Plus className="h-3.5 w-3.5 text-purple-500" />
+                                      <Plus className="h-3.5 w-3.5 text-[var(--accent-text)]" />
                                       <span>+ Thêm câu tự luận</span>
                                     </button>
                                   </div>
@@ -1726,9 +1677,9 @@ export default function AdminPlacementPage() {
               {/* TAB 2: Raw Text Importer */}
               {modalTab === 'paste' && (
                 <div className="space-y-4">
-                  <div className="p-3.5 rounded-2xl bg-blue-500/10 border border-blue-500/30 space-y-2">
+                  <div className="p-3.5 rounded-2xl bg-[var(--primary-subtle)] border border-[var(--accent-border)] space-y-2">
                     <h4 className="font-bold text-ink flex items-center gap-1.5 text-xs sm:text-sm">
-                      <ClipboardPaste className="h-4 w-4 text-blue-500" />
+                      <ClipboardPaste className="h-4 w-4 text-[var(--accent-text)]" />
                       <span>Dán nhanh đề thi từ Word hoặc PDF</span>
                     </h4>
                     <p className="text-ink-secondary text-[11px] leading-relaxed">
@@ -1751,7 +1702,7 @@ export default function AdminPlacementPage() {
                     <button
                       type="button"
                       onClick={() => setRawText(SAMPLE_IELTS_FULL)}
-                      className="px-2.5 py-1 rounded-lg bg-subtle hover:bg-blue-500/20 text-ink text-[11px] font-bold ui-transition cursor-pointer"
+                      className="px-2.5 py-1 rounded-lg bg-subtle hover:bg-[var(--primary-subtle)] text-ink text-[11px] font-bold ui-transition cursor-pointer"
                     >
                       📋 Mẫu Đề IELTS 10 câu (Part 1 &amp; Part 2)
                     </button>
@@ -1786,9 +1737,9 @@ export default function AdminPlacementPage() {
                       variant="primary"
                       size="md"
                       onClick={handleParseRawText}
-                      className="bg-blue-600 hover:bg-blue-500 text-white font-extrabold shadow-sm"
+                      className="bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-white font-semibold"
                     >
-                      <Sparkles className="h-4 w-4 mr-1.5" />
+                      <FileText className="h-4 w-4 mr-1.5" />
                       <span>⚡ Phân tích &amp; Chuyển đổi thành câu hỏi</span>
                     </Button>
                   </div>
@@ -1848,6 +1799,6 @@ export default function AdminPlacementPage() {
           }}
         />
       )}
-    </div>
+    </AdminPage>
   );
 }

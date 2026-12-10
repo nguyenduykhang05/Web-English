@@ -24,7 +24,7 @@ export function MascotSvg({ className = 'brand-mascot' }: { className?: string }
     <svg className={className} viewBox="0 0 56 56" aria-hidden="true">
       <path
         d="M10 6h36a8 8 0 0 1 8 8v22a8 8 0 0 1-8 8H28l-9 8v-8h-9a8 8 0 0 1-8-8V14a8 8 0 0 1 8-8z"
-        fill="#2A62E0"
+        fill="#0F9D8A"
       />
       <circle cx="20" cy="22" r="4.5" fill="#fff" />
       <circle cx="36" cy="22" r="4.5" fill="#fff" />

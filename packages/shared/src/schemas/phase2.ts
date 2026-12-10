@@ -6,6 +6,7 @@ export const GetSlotsQuerySchema = z.object({
   from: z.string().datetime().optional(),
   days: z.coerce.number().int().min(1).max(30).default(7),
   durationMinutes: z.coerce.number().int().min(15).max(120).default(45),
+  excludeSessionId: z.string().trim().min(1).optional(),
 });
 
 export const CreateBookingSchema = z.object({
@@ -53,6 +54,8 @@ export const UpdateMeetingLinkSchema = z.object({
 });
 
 export const ListSessionsQuerySchema = z.object({
+  q: z.string().trim().max(100).optional(),
+  view: z.enum(['upcoming', 'history', 'all']).optional(),
   status: SessionStatusEnum.optional(),
   from: z.string().datetime().optional(),
   to: z.string().datetime().optional(),

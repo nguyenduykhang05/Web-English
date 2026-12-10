@@ -59,14 +59,29 @@ test('purchase, payment confirmation, lesson credits, booking, rescheduling and 
     expect((await read<{ balance: number }>(student, '/api/v1/ledger/me', sh)).balance).toBe(
       before.balance,
     );
-    await admin.goto('/admin/enrollments');
+    await admin.goto('/admin/enrollments?tab=waiting');
     const invoice = admin.locator('tr').filter({ hasText: purchase.invoice.invoiceCode });
     const confirmed = admin.waitForResponse(
       (response) =>
         response.url().endsWith('/' + purchase.payment.id + '/confirm') &&
         response.request().method() === 'POST',
     );
-    await invoice.getByRole('button', { name: 'Xác nhận đã nhận tiền', exact: true }).click();
+    await invoice.getByRole('button', { name: 'Chi tiết', exact: true }).click();
+    await admin
+      .getByRole('dialog')
+      .getByRole('button', { name: 'Đối soát khoản đã nhận', exact: true })
+      .click();
+    const paymentDialog = admin.getByRole('dialog');
+    await paymentDialog
+      .getByLabel('Số tiền thực nhận (đ)', { exact: true })
+      .fill(String(purchase.invoice.totalVnd));
+    await paymentDialog
+      .getByLabel('Mã giao dịch ngân hàng', { exact: true })
+      .fill('BANK-' + purchase.invoice.invoiceCode);
+    await paymentDialog.getByRole('checkbox').check();
+    await paymentDialog
+      .getByRole('button', { name: 'Xác nhận đã nhận đủ học phí', exact: true })
+      .click();
     expect((await confirmed).status()).toBe(200);
     const credited = await read<{ balance: number }>(student, '/api/v1/ledger/me', sh);
     expect(credited.balance).toBe(before.balance + 12);
@@ -120,9 +135,13 @@ test('purchase, payment confirmation, lesson credits, booking, rescheduling and 
     expect(moved.status(), await moved.text()).toBe(200);
     const replacement = (await moved.json()).data;
     expect(replacement.id).not.toBe(session.id);
-    const original = await read<{status:string}>(student, '/api/v1/sessions/' + session.id, sh);
+    const original = await read<{ status: string }>(student, '/api/v1/sessions/' + session.id, sh);
     expect(original.status).toBe('rescheduled');
-    const stored = await read<{ startAt: string }>(student, '/api/v1/sessions/' + replacement.id, sh);
+    const stored = await read<{ startAt: string }>(
+      student,
+      '/api/v1/sessions/' + replacement.id,
+      sh,
+    );
     expect(stored.startAt).toBe(alternate.startAt);
     await student.goto('/classroom/' + replacement.id);
     await expect(student.getByText('Phòng chờ của lớp', { exact: true })).toBeVisible();
@@ -142,12 +161,15 @@ test('purchase, payment confirmation, lesson credits, booking, rescheduling and 
     await expect(
       student.locator('.booking-session-row[data-session-id="' + replacement.id + '"]'),
     ).toBeVisible();
-    await admin.goto('/admin');
+    await admin.goto('/admin/teachers?tab=payroll');
+    await admin
+      .getByLabel('Tháng bảng công', { exact: true })
+      .fill(new Date().toISOString().slice(0, 7));
     const payroll = admin.waitForResponse(
       (response) =>
         response.url().endsWith('/payrolls/generate') && response.request().method() === 'POST',
     );
-    await admin.getByRole('button', { name: 'Tổng hợp bảng công tháng này', exact: true }).click();
+    await admin.getByRole('button', { name: 'Tổng hợp bảng công', exact: true }).click();
     expect((await payroll).status()).toBe(201);
   } finally {
     await studentContext.close();

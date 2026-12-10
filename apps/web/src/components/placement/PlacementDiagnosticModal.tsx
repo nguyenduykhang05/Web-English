@@ -170,11 +170,11 @@ export function PlacementDiagnosticModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/70 backdrop-blur-xs overflow-y-auto animate-fadeIn"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[var(--modal-backdrop)] overflow-y-auto animate-fadeIn"
       role="dialog"
       aria-modal="true"
     >
-      <div className="relative w-full max-w-2xl rounded-3xl bg-surface border border-hairline shadow-2xl p-5 sm:p-7 space-y-6 my-auto max-h-[92vh] overflow-y-auto">
+      <div className="relative w-full max-w-2xl rounded-[12px] bg-surface border border-hairline shadow-[0_24px_48px_rgba(0,0,0,0.45)] p-5 sm:p-7 space-y-6 my-auto max-h-[92vh] overflow-y-auto">
         {/* Header */}
         <div className="flex items-start justify-between gap-4 border-b border-hairline pb-4">
           <div className="space-y-1">
@@ -325,7 +325,7 @@ export function PlacementDiagnosticModal({
                 <Link
                   to={`/placement/exam/${selectedTest._id}`}
                   onClick={onClose}
-                  className="w-full flex items-center justify-between p-4 rounded-xl bg-gradient-to-r from-accent to-emerald-600 text-white font-bold text-sm shadow-md shadow-accent/20 hover:opacity-95 ui-transition group"
+                  className="w-full flex items-center justify-between p-4 rounded-[8px] bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-white font-medium text-sm ui-transition group"
                 >
                   <div className="flex items-center gap-2.5">
                     <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/20 text-white">
@@ -350,7 +350,7 @@ export function PlacementDiagnosticModal({
                     className="flex items-center justify-between p-3.5 rounded-xl bg-surface border border-hairline hover:border-accent hover:shadow-sm ui-transition group cursor-pointer"
                   >
                     <div className="flex items-center gap-2.5">
-                      <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-500/10 text-blue-600">
+                      <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--primary-subtle)] text-[var(--accent-text)]">
                         <FileText className="h-4 w-4" />
                       </span>
                       <div className="text-left">

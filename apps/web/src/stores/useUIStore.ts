@@ -2,7 +2,8 @@ import { create } from 'zustand';
 import i18n from '@/i18n';
 import type { UserRole } from '@/types/domain';
 
-export type ThemeMode = 'light' | 'dark';
+export type ThemeMode = 'light' | 'dark' | 'system';
+export type FontScale = 'sm' | 'md' | 'lg';
 export type LangCode = 'vi' | 'en';
 
 export interface ToastMessage {
@@ -14,6 +15,8 @@ export interface ToastMessage {
 
 interface UIState {
   theme: ThemeMode;
+  fontScale: FontScale;
+  zenMode: boolean;
   lang: LangCode;
   previewRole: UserRole;
   sidebarCollapsed: boolean;
@@ -22,6 +25,9 @@ interface UIState {
   toasts: ToastMessage[];
   setTheme: (theme: ThemeMode) => void;
   toggleTheme: () => void;
+  setFontScale: (scale: FontScale) => void;
+  setZenMode: (zen: boolean) => void;
+  toggleZenMode: () => void;
   setLang: (lang: LangCode) => void;
   toggleLang: () => void;
   setPreviewRole: (role: UserRole) => void;
@@ -34,10 +40,30 @@ interface UIState {
 
 const getInitialTheme = (): ThemeMode => {
   try {
-    return localStorage.getItem('we-theme') === 'dark' ? 'dark' : 'light';
+    const saved = localStorage.getItem('we-theme');
+    if (saved === 'dark' || saved === 'light' || saved === 'system') return saved;
+    return 'dark';
   } catch {
-    return 'light';
+    return 'dark';
   }
+};
+
+const getInitialFontScale = (): FontScale => {
+  try {
+    const saved = localStorage.getItem('we-font-scale');
+    if (saved === 'sm' || saved === 'md' || saved === 'lg') return saved;
+    return 'md';
+  } catch {
+    return 'md';
+  }
+};
+
+export const resolveEffectiveTheme = (theme: ThemeMode): 'light' | 'dark' => {
+  if (theme !== 'system') return theme;
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+  return 'light';
 };
 
 const getInitialLang = (): LangCode => {
@@ -50,7 +76,8 @@ const getInitialLang = (): LangCode => {
 
 const applyThemeToDom = (theme: ThemeMode) => {
   if (typeof document === 'undefined') return;
-  if (theme === 'dark') {
+  const effective = resolveEffectiveTheme(theme);
+  if (effective === 'dark') {
     document.documentElement.setAttribute('data-theme', 'dark');
   } else {
     document.documentElement.removeAttribute('data-theme');
@@ -59,6 +86,23 @@ const applyThemeToDom = (theme: ThemeMode) => {
     localStorage.setItem('we-theme', theme);
   } catch {
     // ignore storage errors
+  }
+};
+
+const applyFontScaleToDom = (scale: FontScale) => {
+  if (typeof document !== 'undefined') {
+    document.documentElement.dataset.fontScale = scale;
+  }
+  try {
+    localStorage.setItem('we-font-scale', scale);
+  } catch {
+    // ignore storage errors
+  }
+};
+
+const applyZenToDom = (zen: boolean) => {
+  if (typeof document !== 'undefined') {
+    document.documentElement.dataset.zen = zen ? 'true' : 'false';
   }
 };
 
@@ -73,11 +117,18 @@ const applyMotionToDom = (paused: boolean) => {
   if (typeof document !== 'undefined')
     document.documentElement.dataset.motion = paused ? 'paused' : 'full';
 };
+const initialTheme = getInitialTheme();
+const initialFontScale = getInitialFontScale();
 const initialMotionPaused = getInitialMotionPaused();
+applyThemeToDom(initialTheme);
+applyFontScaleToDom(initialFontScale);
+applyZenToDom(false);
 applyMotionToDom(initialMotionPaused);
 
 export const useUIStore = create<UIState>((set, get) => ({
-  theme: getInitialTheme(),
+  theme: initialTheme,
+  fontScale: initialFontScale,
+  zenMode: false,
   lang: getInitialLang(),
   previewRole: 'student',
   sidebarCollapsed: false,
@@ -91,9 +142,26 @@ export const useUIStore = create<UIState>((set, get) => ({
   },
 
   toggleTheme: () => {
-    const next: ThemeMode = get().theme === 'light' ? 'dark' : 'light';
+    const effective = resolveEffectiveTheme(get().theme);
+    const next: ThemeMode = effective === 'light' ? 'dark' : 'light';
     applyThemeToDom(next);
     set({ theme: next });
+  },
+
+  setFontScale: (fontScale) => {
+    applyFontScaleToDom(fontScale);
+    set({ fontScale });
+  },
+
+  setZenMode: (zenMode) => {
+    applyZenToDom(zenMode);
+    set({ zenMode });
+  },
+
+  toggleZenMode: () => {
+    const next = !get().zenMode;
+    applyZenToDom(next);
+    set({ zenMode: next });
   },
 
   setLang: (lang) => {
@@ -139,3 +207,13 @@ export const useUIStore = create<UIState>((set, get) => ({
 
   dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((item) => item.id !== id) })),
 }));
+
+if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+  const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+  mediaQuery.addEventListener?.('change', () => {
+    const currentTheme = useUIStore.getState().theme;
+    if (currentTheme === 'system') {
+      applyThemeToDom('system');
+    }
+  });
+}

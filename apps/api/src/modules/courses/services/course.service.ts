@@ -69,6 +69,9 @@ export async function updateCourse(
   input: Partial<CreateCourseInput>,
   actor: { id: string; ip?: string },
 ) {
+  if (input.isPublished && !await CoursePackage.exists({ courseId: id, isActive: true })) {
+    throw new AppError(409, 'ACTIVE_PACKAGE_REQUIRED', 'Thêm ít nhất một gói đang mở bán trước khi mở đăng ký khóa học.');
+  }
   const updated = await Course.findByIdAndUpdate(id, input, { new: true }).lean();
   if (!updated) throw new AppError(404, 'NOT_FOUND', 'Course not found');
   await AuditLog.create({
@@ -124,6 +127,15 @@ export async function createCoupon(input: CreateCouponInput, actor: { id: string
     ip: actor.ip,
   });
   return { id: String(coupon._id), ...coupon.toObject() };
+}
+
+export async function updateCoursePackage(id: string, input: Partial<CreateCoursePackageInput>, actor: { id: string; ip?: string }) {
+  const existing = await CoursePackage.findById(id).lean();
+  if (!existing) throw new AppError(404, 'NOT_FOUND', 'Không tìm thấy gói học.');
+  if (input.courseId && input.courseId !== String(existing.courseId)) throw new AppError(400, 'PACKAGE_COURSE_IMMUTABLE', 'Không thể chuyển gói đã tạo sang khóa học khác.');
+  const updated = await CoursePackage.findByIdAndUpdate(id, { $set: input }, { new: true, runValidators: true }).lean();
+  await AuditLog.create({ actorId: actor.id, action: 'package.updated', entity: 'CoursePackage', entityId: id, before: { priceVnd: existing.priceVnd, sessionsCount: existing.sessionsCount, isActive: existing.isActive }, after: input, ip: actor.ip });
+  return { id, ...updated };
 }
 
 export async function evaluateCouponDiscount(

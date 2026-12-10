@@ -255,10 +255,10 @@ export async function listStudents(
 
   if (query.q && query.q.trim()) {
     const pattern = new RegExp(escapeRegex(query.q.trim()), 'i');
-    userFilter.$or = [{ fullName: pattern }, { email: pattern }];
+    userFilter.$or = [{ fullName: pattern }, { email: pattern }, { phone: pattern }];
   }
 
-  const matchedUsers = await User.find(userFilter).select('email fullName timezone locale').lean();
+  const matchedUsers = await User.find(userFilter).select('email fullName phone timezone locale').lean();
   const matchedUserIds = matchedUsers.map((u) => u._id);
   const userMap = new Map(matchedUsers.map((u) => [String(u._id), u]));
 
@@ -289,6 +289,7 @@ export async function listStudents(
           ? {
               email: u.email,
               fullName: u.fullName,
+              phone: u.phone,
               timezone: u.timezone,
               locale: u.locale,
             }

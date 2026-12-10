@@ -1,16 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
+  ArrowLeft,
   AudioLines,
   BookOpen,
   Braces,
   Check,
   ChevronDown,
-  ClipboardCheck,
-  Flag,
   Headphones,
   Languages,
-  Library,
   Mic,
   PenLine,
   type LucideIcon,
@@ -19,7 +17,8 @@ import { apiJson, type ApiLearningPathDto, type ApiLessonDto } from '@/lib/apiCl
 import { Panel } from '@/components/ui/Panel';
 import { Button } from '@/components/ui/Button';
 import { ErrorNotice, LoadingSkeleton } from '@/components/ui/States';
-import { WorkspaceHeading, WorkspaceEmpty } from '@/components/ui/Workspace';
+import { WorkspaceEmpty } from '@/components/ui/Workspace';
+import { CourseRoadmapHub } from '@/components/roadmap/CourseRoadmapHub';
 import { StudentLearningGoal } from '@/components/roadmap/StudentLearningGoal';
 import { LevelAssessmentPanel } from '@/components/continuity/LevelAssessmentPanel';
 import { PathRevisionPanel } from '@/components/continuity/PathRevisionPanel';
@@ -29,6 +28,7 @@ import {
 } from '@/components/placement/PlacementDiagnosticModal';
 import { StudentCourseExams } from '@/components/placement/StudentCourseExams';
 import { SKILL_LABELS } from '@/lib/utils';
+
 const SKILL_ICONS: Record<keyof typeof SKILL_LABELS, LucideIcon> = {
   listening: Headphones,
   speaking: Mic,
@@ -39,17 +39,30 @@ const SKILL_ICONS: Record<keyof typeof SKILL_LABELS, LucideIcon> = {
   pronunciation: AudioLines,
 };
 
-export default function LearningPathPage() {
+type PathTab = 'roadmap' | 'plan' | 'goal' | 'assessment' | 'resources';
+
+export default function LearningPathPage({
+  forcedTab,
+  embedded = false,
+}: {
+  forcedTab?: PathTab;
+  embedded?: boolean;
+} = {}) {
   const [params] = useSearchParams();
-  const tab = ['goal', 'assessment', 'roadmap', 'resources'].includes(params.get('tab') ?? '')
-    ? params.get('tab')!
-    : 'roadmap';
+  const rawTab = params.get('tab') ?? '';
+  const tab: PathTab =
+    forcedTab ??
+    (rawTab === 'plan' || rawTab === 'goal' || rawTab === 'assessment' || rawTab === 'resources'
+      ? rawTab
+      : 'roadmap');
+
   const [path, setPath] = useState<ApiLearningPathDto | null>(null);
   const [placement, setPlacement] = useState<ApiPlacementSubmissionDto | null>(null);
   const [lessons, setLessons] = useState<ApiLessonDto[]>([]);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
   const [examOpen, setExamOpen] = useState(false);
+
   const load = useCallback(async () => {
     const [plan, submission, materials] = await Promise.all([
       apiJson<ApiLearningPathDto | null>('/api/v1/learning-paths/me'),
@@ -70,43 +83,38 @@ export default function LearningPathPage() {
     if (materials.ok) setLessons(materials.data);
     setReady(true);
   }, []);
+
   useEffect(() => {
+    if (tab === 'roadmap') return;
     void load();
     const refresh = () => void load();
     window.addEventListener('learning-updated', refresh);
     return () => window.removeEventListener('learning-updated', refresh);
-  }, [load]);
+  }, [load, tab]);
+
+  if (tab === 'roadmap') {
+    return <CourseRoadmapHub />;
+  }
+
   const stages = path?.milestones.filter((stage) => stage.status !== 'rejected') ?? [];
+
   return (
     <div className="workspace-stack">
-      <WorkspaceHeading
-        title="Lộ trình học"
-        description="Từ mục tiêu của bạn đến kế hoạch học dựa trên kết quả đánh giá thực tế."
-        visual="study"
-      />
-      <nav className="workspace-tabs" aria-label="Nội dung lộ trình">
-        {Object.entries({
-          goal: 'Mục tiêu học tập',
-          assessment: 'Kiểm tra năng lực',
-          roadmap: 'Lộ trình học',
-          resources: 'Tài liệu học',
-        }).map(([key, label]) => (
-          <Link key={key} to={'?tab=' + key} aria-current={tab === key ? 'page' : undefined}>
-            {key === 'goal' ? (
-              <Flag size={16} />
-            ) : key === 'assessment' ? (
-              <ClipboardCheck size={16} />
-            ) : key === 'roadmap' ? (
-              <BookOpen size={16} />
-            ) : (
-              <Library size={16} />
-            )}
-            {label}
+      {!embedded && (
+        <div>
+          <Link
+            to="/student/path"
+            className="inline-flex items-center gap-1.5 text-sm font-semibold text-accent hover:underline"
+          >
+            <ArrowLeft size={15} />
+            <span>Quay lại Khóa học &amp; Lộ trình</span>
           </Link>
-        ))}
-      </nav>
+        </div>
+      )}
       {error && <ErrorNotice message={error} onRetry={() => void load()} />}
+
       {tab === 'goal' && <StudentLearningGoal />}
+
       {tab === 'assessment' && (
         <>
           <LevelAssessmentPanel onChanged={() => void load()} />
@@ -129,18 +137,19 @@ export default function LearningPathPage() {
           </details>
         </>
       )}
-      {tab === 'roadmap' &&
+
+      {tab === 'plan' &&
         (!ready ? (
           <LoadingSkeleton rows={3} />
         ) : !path ? (
           <Panel className="workspace-panel">
             <WorkspaceEmpty
-              title="Chưa có lộ trình học"
+              title="Chưa có kế hoạch học 1-1"
               to="?tab=assessment"
               action="Mở kiểm tra năng lực"
             >
-              Lộ trình chỉ được lập khi có kết quả đánh giá thực tế và mục tiêu học tập. Hoàn thành
-              bài kiểm tra, chọn mục tiêu rồi giáo viên sẽ xác nhận kế hoạch phù hợp.
+              Lộ trình 1-1 chỉ được lập khi có kết quả đánh giá thực tế và mục tiêu học tập. Hoàn
+              thành bài kiểm tra, chọn mục tiêu rồi giáo viên sẽ xác nhận kế hoạch phù hợp.
             </WorkspaceEmpty>
             <Link className="text-accent underline" to="?tab=goal">
               Chọn mục tiêu học tập
@@ -150,7 +159,7 @@ export default function LearningPathPage() {
           <>
             <Panel className="workspace-panel">
               <div className="workspace-section-title">
-                <h2 title={path.title}>Tiến trình của bạn</h2>
+                <h2 title={path.title}>Kế hoạch 1-1 với giáo viên</h2>
                 <span>Mục tiêu: {path.targetCefr}</span>
               </div>
               <p className="mb-4">Mở từng chặng để xem nội dung.</p>
@@ -215,6 +224,7 @@ export default function LearningPathPage() {
             </details>
           </>
         ))}
+
       {tab === 'resources' && (
         <Panel className="workspace-panel">
           <h2>Tài liệu học tập</h2>
@@ -245,6 +255,7 @@ export default function LearningPathPage() {
           )}
         </Panel>
       )}
+
       <PlacementDiagnosticModal
         isOpen={examOpen}
         onClose={() => setExamOpen(false)}

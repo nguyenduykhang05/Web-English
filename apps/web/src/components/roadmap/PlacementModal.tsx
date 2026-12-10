@@ -166,14 +166,14 @@ export function PlacementModal({
     >
       {finalResult ? (
         <div className="space-y-5 py-2">
-          <div className="p-5 rounded-2xl bg-gradient-to-br from-emerald-50 via-surface to-teal-50 dark:from-emerald-950/40 dark:via-surface dark:to-teal-950/30 border border-emerald-300 dark:border-emerald-700 text-center space-y-2">
-            <div className="inline-flex h-12 w-12 rounded-full bg-emerald-600 text-white items-center justify-center shadow-xs">
-              <Award className="h-6 w-6" />
+          <div className="p-5 rounded-[10px] bg-subtle border border-hairline text-center space-y-2">
+            <div className="inline-flex h-11 w-11 rounded-[8px] bg-[var(--status-completed-bg)] text-[var(--status-completed-text)] border border-[var(--status-completed-border)] items-center justify-center">
+              <Award className="h-5 w-5" />
             </div>
-            <p className="text-xs uppercase font-bold tracking-wider text-emerald-800 dark:text-emerald-300">
+            <p className="text-xs uppercase font-medium tracking-wider text-ink-secondary">
               Trình độ đầu vào ước tính
             </p>
-            <p className="font-mono text-3xl font-extrabold text-ink">
+            <p className="font-mono text-2xl font-semibold text-ink">
               CEFR {finalResult.cefrResult}
             </p>
             <p className="text-xs text-ink-secondary">

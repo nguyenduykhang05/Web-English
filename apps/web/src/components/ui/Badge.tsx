@@ -39,7 +39,7 @@ export function Badge({ tone = 'neutral', children, className, soft = false }: B
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1.5 rounded-[var(--radius-full)] px-2.5 py-0.5 text-xs font-medium whitespace-nowrap ui-transition',
+        'inline-flex items-center gap-1.5 rounded-[6px] px-2 py-0.5 text-xs font-medium whitespace-nowrap ui-transition',
         soft ? TONE_SOFT[tone] : TONE_CLASSES[tone],
         className,
       )}

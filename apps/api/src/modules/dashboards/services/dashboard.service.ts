@@ -1,4 +1,9 @@
 import dayjs from 'dayjs';
+import utc from 'dayjs/plugin/utc.js';
+import timezone from 'dayjs/plugin/timezone.js';
+import { Payment } from '../../payments/models/payment.model.js';
+import { releaseExpiredEnrollmentHolds } from '../../enrollments/services/exclusivity.helper.js';
+import { AuditLog } from '../../settings/models/auditLog.model.js';
 import mongoose from 'mongoose';
 import { Homework } from '../../curriculum/models/homework.model.js';
 import { Enrollment } from '../../enrollments/models/enrollment.model.js';
@@ -215,9 +220,25 @@ export async function getTeacherDashboard(teacherId: string) {
 }
 
 export async function getAdminDashboard() {
+  dayjs.extend(utc);
+  dayjs.extend(timezone);
+  await releaseExpiredEnrollmentHolds();
   const now = new Date();
   const thirtyDaysAgo = new Date(now.getTime() - 30 * 86_400_000);
-  const monthStart = dayjs(now).startOf('month').toDate();
+  const monthStart = dayjs(now).tz('Asia/Ho_Chi_Minh').startOf('month').toDate();
+  const refundsMonth = await AuditLog.aggregate<{ total: number }>([
+    { $match: { action: 'invoice.refunded', createdAt: { $gte: monthStart, $lte: now }, 'after.refundAmountVnd': { $type: 'number' } } },
+    { $group: { _id: null, total: { $sum: '$after.refundAmountVnd' } } },
+  ]);
+  const dayStart = dayjs(now).tz('Asia/Ho_Chi_Minh').startOf('day').toDate();
+  const dayEnd = dayjs(now).tz('Asia/Ho_Chi_Minh').endOf('day').toDate();
+  const [todaySessions, todaySessionsCount, pendingPaymentProofCount] = await Promise.all([
+    Session.find({ startAt: { $gte: dayStart, $lte: dayEnd } }).sort({ startAt: 1 }).limit(8).lean(),
+    Session.countDocuments({ startAt: { $gte: dayStart, $lte: dayEnd } }),
+    Payment.countDocuments({ status: 'pending', 'paymentMeta.proofSubmittedAt': { $exists: true } }),
+  ]);
+  const participants = await User.find({ _id: { $in: todaySessions.flatMap(session => [session.studentId, session.teacherId]) } }).select('fullName').lean();
+  const participantNames = new Map(participants.map(user => [String(user._id), user.fullName]));
   const teacherIds = await User.distinct('_id', { role: 'teacher', status: 'active' });
   const [pendingTeacherProfilesCount, unassignedPlacementsCount] = await Promise.all([
     TeacherApplication.countDocuments({ teacherId: { $in: teacherIds }, status: 'pending' }),
@@ -237,11 +258,11 @@ export async function getAdminDashboard() {
     User.countDocuments({ role: 'teacher', status: 'active' }),
     Session.countDocuments({ status: 'completed', startAt: { $gte: thirtyDaysAgo } }),
     Invoice.aggregate<{ total: number }>([
-      { $match: { status: 'paid', paidAt: { $gte: monthStart } } },
+      { $match: { status: { $in: ['paid', 'refunded'] }, paidAt: { $gte: monthStart, $lte: now } } },
       { $group: { _id: null, total: { $sum: '$totalVnd' } } },
     ]),
     Invoice.countDocuments({ status: 'unpaid' }),
-    listQualityAlerts({ limit: 10 }),
+    listQualityAlerts({ limit: 10, activeOnly: true }),
     Session.find({ status: 'completed', startAt: { $gte: thirtyDaysAgo } })
       .select('startAt')
       .lean(),
@@ -260,16 +281,22 @@ export async function getAdminDashboard() {
       activeStudentsCount,
       activeTeachersCount,
       completedSessions30d: completed30d,
-      monthlyRevenueVnd: paidInvoicesMonth[0]?.total ?? 0,
+      monthlyRevenueVnd: (paidInvoicesMonth[0]?.total ?? 0) - (refundsMonth[0]?.total ?? 0),
+      monthlyReceivedVnd: paidInvoicesMonth[0]?.total ?? 0,
+      monthlyRefundedVnd: refundsMonth[0]?.total ?? 0,
       pendingInvoicesCount: unpaidInvoicesCount,
       openAlertsCount: alertsSummary.openCount,
       pendingTeacherProfilesCount,
       unassignedPlacementsCount,
+      pendingPaymentProofCount,
+      todaySessionsCount,
     },
     weeklyThroughput: weekBuckets.map((count, i) => ({
       week: `Tuần ${i + 1}`,
       sessions: count,
     })),
     alerts: alertsSummary.items,
+    todaySessions: todaySessions.map(session => ({ id: String(session._id), title: session.title, startAt: session.startAt, endAt: session.endAt, status: session.status, studentName: participantNames.get(String(session.studentId)), teacherName: participantNames.get(String(session.teacherId)) })),
+    capturedAt: now,
   };
 }

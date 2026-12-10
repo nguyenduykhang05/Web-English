@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { optionalAuth, requireAuth, requireRole } from '../../middleware/auth.js';
 import {
+  bulkCreateCustomCardsController,
   createCustomCardController,
   getDeckController,
   getPracticeStatsController,
@@ -37,6 +38,7 @@ router.get('/srs/queue', requireAuth, getSrsQueueController);
 router.post('/srs/review', requireAuth, requireRole('student'), reviewSrsCardController);
 router.patch('/cards/:cardId/star', requireAuth, requireRole('student'), toggleStarCardController);
 router.post('/cards', requireAuth, requireRole('student'), createCustomCardController);
+router.post('/cards/bulk', requireAuth, requireRole('student'), bulkCreateCustomCardsController);
 router.post('/sync-session-vocab', requireAuth, requireRole('student'), syncSessionVocabController);
 
 /**

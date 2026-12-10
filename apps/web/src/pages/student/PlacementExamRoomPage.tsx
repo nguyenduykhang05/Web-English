@@ -498,7 +498,7 @@ export default function PlacementExamRoomPage() {
                 className={cn(
                   'px-4 py-2 rounded-xl text-xs sm:text-sm font-bold ui-transition flex items-center gap-2 cursor-pointer',
                   viewMode === 'interactive'
-                    ? 'bg-blue-500 text-white shadow-sm'
+                    ? 'bg-[var(--primary)] text-white shadow-sm'
                     : 'bg-slate-900 border border-slate-800 text-slate-300 hover:bg-slate-800',
                 )}
               >

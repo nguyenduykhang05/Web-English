@@ -17,7 +17,7 @@ export function LessonContinuityPanel() {
   const [sessions, setSessions] = useState<ApiSessionDto[]>([]);
   const [enrollmentId, setEnrollmentId] = useState('');
   const [action, setAction] = useState('start');
-  const [duration, setDuration] = useState(60);
+  const [duration, setDuration] = useState(45);
   const [day, setDay] = useState('');
   const [slots, setSlots] = useState<{ startAt: string; studentLocalLabel: string }[]>([]);
   const [startAt, setStartAt] = useState('');
@@ -51,6 +51,11 @@ export function LessonContinuityPanel() {
   const upcoming = inPackage.find((session) => session.status === 'scheduled' || session.status === 'in_progress');
   const completed = [...inPackage].filter((session) => session.status === 'completed').sort((a, b) => b.startAt.localeCompare(a.startAt))[0];
   const source = upcoming ?? completed;
+  useEffect(() => {
+    if (enrollment?.durationMinutes) {
+      setDuration(enrollment.durationMinutes);
+    }
+  }, [enrollment?.id, enrollment?.durationMinutes]);
   useEffect(() => { setAction(upcoming ? 'reschedule' : completed ? 'continue' : 'start'); }, [upcoming?.id, completed?.id, enrollmentId]);
   useEffect(() => {
     let active = true; setSlots([]); setStartAt('');
@@ -90,7 +95,7 @@ export function LessonContinuityPanel() {
         {upcoming ? <option value="reschedule">Đề xuất đổi buổi đã đặt</option> : completed ? <><option value="continue">Giữ lịch tuần tiếp theo</option><option value="change">Đề xuất khung giờ khác</option><option value="pause">Nghỉ tuần kế tiếp, học lại tuần sau nữa</option></> : <option value="start">Đăng ký buổi đầu, chờ giảng viên duyệt</option>}
       </select></label>
       {!['continue', 'pause'].includes(action) && <>
-        <label>Thời lượng<select value={action === 'reschedule' ? upcoming?.durationMinutes ?? duration : duration} onChange={(e) => setDuration(Number(e.target.value))} disabled={action === 'reschedule'}>{Array.from(new Set([60, 90, 120, ...(action === 'reschedule' && upcoming ? [upcoming.durationMinutes] : [])])).map((m) => <option key={m} value={m}>{m} phút</option>)}</select></label>
+        <label>Thời lượng<select value={action === 'reschedule' ? upcoming?.durationMinutes ?? duration : duration} onChange={(e) => setDuration(Number(e.target.value))} disabled={action === 'reschedule'}>{Array.from(new Set([...(enrollment?.durationMinutes ? [enrollment.durationMinutes] : []), 45, 60, 90, 120, ...(action === 'reschedule' && upcoming ? [upcoming.durationMinutes] : [])])).sort((a, b) => a - b).map((m) => <option key={m} value={m}>{m} phút</option>)}</select></label>
         <label>Xem lịch từ ngày<input type="date" value={day} onChange={(e) => setDay(e.target.value)} /></label>
         <label>Khung giờ còn trống<select value={startAt} onChange={(e) => setStartAt(e.target.value)}><option value="">Chọn giờ trống trong 7 ngày</option>{slots.map((slot) => <option key={slot.startAt} value={slot.startAt}>{slot.studentLocalLabel || new Date(slot.startAt).toLocaleString('vi-VN')}</option>)}</select></label>
       </>}

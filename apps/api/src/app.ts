@@ -28,6 +28,7 @@ import aiRoutes from './modules/ai/routes.js';
 import storageRoutes from './modules/storage/routes.js';
 import practiceRoutes from './modules/practice/routes.js';
 import mentorshipRoutes from './modules/mentorship/routes.js';
+import grammarRoutes from './modules/grammar/routes.js';
 import {
   enrollmentRoutes,
   invoiceRoutes,
@@ -102,6 +103,7 @@ export function createApp() {
   app.use('/api/v1/ai', aiRoutes);
   app.use('/api/v1/practice', practiceRoutes);
   app.use('/api/v1/lesson-requests', mentorshipRoutes);
+  app.use('/api/v1/grammar', grammarRoutes);
   app.get('/api/v1/audit-logs', requireAuth, requireRole('admin'), getAuditLogsController);
 
   app.use('/api/v1', notFoundHandler);

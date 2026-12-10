@@ -113,6 +113,18 @@ export async function listSessionsForActor(
   if (actor.role === 'student') filter.studentId = actor.id;
   if (actor.role === 'teacher') filter.teacherId = actor.id;
   if (query.status) filter.status = query.status;
+  if (query.view === 'upcoming') {
+    filter.endAt = { $gt: new Date() };
+    if (!query.status) filter.status = { $in: ['scheduled', 'in_progress'] };
+  } else if (query.view === 'history') {
+    filter.endAt = { $lte: new Date() };
+  }
+  if (query.q) {
+    const pattern = new RegExp(query.q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    const people = await User.find({ fullName: pattern }).select('_id').lean();
+    const ids = people.map(person => person._id);
+    filter.$or = [{ title: pattern }, { roomCode: pattern }, { teacherId: { $in: ids } }, { studentId: { $in: ids } }];
+  }
   if (query.from || query.to) {
     const startRange: Record<string, Date> = {};
     if (query.from) startRange.$gte = new Date(query.from);
@@ -581,7 +593,16 @@ export async function rescheduleSession(
 
   const newStartAt = new Date(input.newStartAt);
   const newEndAt = new Date(newStartAt.getTime() + existingPre.durationMinutes * 60_000);
-  validateBookingTiming(newStartAt, existingPre.durationMinutes, policies, now);
+  const enrollmentForWindow = existingPre.enrollmentId
+    ? await Enrollment.findById(existingPre.enrollmentId).select('expiresAt').lean()
+    : null;
+  validateBookingTiming(
+    newStartAt,
+    existingPre.durationMinutes,
+    policies,
+    now,
+    enrollmentForWindow?.expiresAt,
+  );
 
   const teacherProfile = await TeacherProfile.findOne({ userId: existingPre.teacherId }).lean();
   if (!teacherProfile) {

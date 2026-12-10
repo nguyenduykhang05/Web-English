@@ -58,20 +58,19 @@ test('admin can create a real course, add a package and open registration', asyn
     .fill('Practice everyday conversations with a teacher.');
   await course.getByRole('button', { name: 'Tạo khóa học', exact: true }).click();
   await expect(course).not.toBeVisible();
-  const card = page
-    .locator('div')
-    .filter({ has: page.locator('span').filter({ hasText: /^Course for clarity workflow$/ }) })
-    .filter({ has: page.getByRole('button', { name: 'Thêm gói học', exact: true }) })
-    .last();
-  await card.getByRole('button', { name: 'Thêm gói học', exact: true }).click();
+  const card = page.getByRole('row').filter({ hasText: 'Course for clarity workflow' });
+  await card.getByRole('button', { name: 'Thêm gói', exact: true }).click();
   const modal = page.getByRole('dialog');
-  await modal.getByPlaceholder('VD: VIP-20').fill('CLARITY-' + Date.now());
-  await modal.getByPlaceholder('VD: Gói Bứt Phá 20 Buổi').fill('Verified 6-session package');
-  await modal.locator('input[type=number]').nth(0).fill('6');
+  await modal.getByLabel('Mã gói', { exact: true }).fill('CLARITY-' + Date.now());
+  await modal.getByLabel('Tên gói', { exact: true }).fill('Verified 6-session package');
+  await modal.getByLabel('Số buổi', { exact: true }).fill('6');
+  await modal.getByLabel('Học phí trọn gói (đ)', { exact: true }).fill('900000');
   await modal.getByRole('button', { name: 'Tạo gói học', exact: true }).click();
   await expect(modal).not.toBeVisible();
-  await card.getByRole('button', { name: 'Mở đăng ký', exact: true }).click();
-  await expect(card.getByText('Đang mở', { exact: true })).toBeVisible();
+  await card.getByRole('button', { name: 'Chỉnh sửa', exact: true }).click();
+  await modal.getByLabel('Trạng thái đăng ký').selectOption('published');
+  await modal.getByRole('button', { name: 'Lưu khóa học', exact: true }).click();
+  await expect(card.getByText('Đang mở đăng ký', { exact: true })).toBeVisible();
   await page.goto('/families');
   await expect(page.getByText('Course for clarity workflow', { exact: true })).toBeVisible();
 });
@@ -173,20 +172,20 @@ test('admin settings separates bank details from booking rules', async ({ page }
   await login(page, 'admin@example.com', 'Admin@123456', 'admin');
   await page.goto('/admin/settings');
   await expect(
-    page.getByRole('heading', { name: 'Quy định đặt lịch & đánh giá', exact: true }),
+    page.getByRole('heading', { name: 'Lịch học & vận hành', exact: true }),
   ).toBeVisible();
   await expect(
     page.getByRole('heading', { name: 'Tài khoản nhận học phí', exact: true }),
   ).not.toBeVisible();
   const tabs = page.getByRole('navigation', { name: 'Cài đặt hệ thống', exact: true });
-  await tabs.getByRole('button', { name: 'Thanh toán', exact: true }).click();
+  await tabs.getByRole('button', { name: 'Tài khoản nhận học phí', exact: true }).click();
   await expect(
     page.getByRole('heading', { name: 'Tài khoản nhận học phí', exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByRole('heading', { name: 'Quy định đặt lịch & đánh giá', exact: true }),
+    page.getByRole('heading', { name: 'Lịch học & vận hành', exact: true }),
   ).not.toBeVisible();
-  await tabs.getByRole('button', { name: 'Lịch sử', exact: true }).click();
+  await tabs.getByRole('button', { name: 'Lịch sử hoạt động', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Lịch sử hoạt động', exact: true })).toBeVisible();
 });
 

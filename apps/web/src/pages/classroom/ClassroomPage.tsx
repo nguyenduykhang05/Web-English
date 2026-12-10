@@ -1220,10 +1220,10 @@ export default function ClassroomPage() {
                     </div>
                   </form>
                 ) : (
-                  <div className="p-3.5 rounded-xl bg-gradient-to-r from-emerald-950/60 to-teal-950/40 border border-emerald-500/40 text-xs flex items-start gap-2.5">
-                    <Sparkles className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
+                  <div className="p-3.5 rounded-[8px] bg-[var(--surface-elevated)] border border-[var(--border)] text-xs flex items-start gap-2.5">
+                    <Sparkles className="h-4 w-4 text-[var(--accent-text)] shrink-0 mt-0.5" />
                     <div>
-                      <p className="font-bold text-emerald-300">Sổ từ vựng & Sửa lỗi buổi học</p>
+                      <p className="font-semibold text-ink">Sổ từ vựng & Sửa lỗi buổi học</p>
                       <p className="text-white/80 mt-0.5 leading-relaxed">
                         Giảng viên đang đồng bộ từ vựng mới và sửa lỗi phát âm/ngữ pháp trực tiếp cho bạn trong phòng học.
                       </p>
@@ -1255,7 +1255,7 @@ export default function ClassroomPage() {
                               to="/student/homework?tab=ipa"
                               target="_blank"
                               rel="noreferrer"
-                              className="text-[10px] font-semibold text-teal-400 hover:underline shrink-0"
+                              className="text-[10px] font-medium text-[var(--accent-text)] hover:underline shrink-0"
                             >
                               IPA ↗
                             </Link>

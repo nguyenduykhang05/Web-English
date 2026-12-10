@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { apiJson } from '@/lib/apiClient';
-import { Panel } from './Panel';
-import { ErrorNotice } from './States';
+import { AdminEmpty } from '@/components/admin/AdminWorkspace';
+import { ErrorNotice, LoadingSkeleton } from './States';
+
 interface Quality {
   teacherId: string;
   teacherName: string;
@@ -11,64 +12,115 @@ interface Quality {
   ratingAvg: number | null;
   reviewsCount: number;
 }
+
+function QualityRate({ label, value }: { label: string; value: number | null }) {
+  return value == null ? (
+    <small>Chưa có dữ liệu</small>
+  ) : (
+    <div className="admin-quality-rate">
+      <span>{value}%</span>
+      <progress aria-label={label} max={100} value={value} />
+    </div>
+  );
+}
+
 export function TeacherQualityPanel() {
   const [items, setItems] = useState<Quality[]>([]);
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
   const load = useCallback(async () => {
-    const r = await apiJson<Quality[]>('/api/v1/quality/teachers');
-    if (r.ok) {
-      setItems(r.data);
+    setLoading(true);
+    const response = await apiJson<Quality[]>('/api/v1/quality/teachers');
+    if (response.ok) {
+      setItems(response.data);
       setError('');
-    } else setError(r.message);
+    } else setError(response.message);
+    setLoading(false);
   }, []);
   useEffect(() => {
     void load();
   }, [load]);
   return (
-    <Panel className="workspace-panel">
-      <h2>Theo dõi chất lượng giảng dạy</h2>
-      <p>Các chỉ số được tính từ buổi dạy, báo cáo và nhận xét đã ghi nhận.</p>
+    <section className="admin-quality-report">
+      <header className="admin-section-heading">
+        <div>
+          <h2>Theo dõi chất lượng giảng dạy</h2>
+          <p>Các chỉ số từ buổi dạy, báo cáo và phản hồi đã ghi nhận.</p>
+        </div>
+      </header>
       {error ? (
-        <ErrorNotice message={error} onRetry={() => void load()} />
+        <div className="admin-body">
+          <ErrorNotice message={error} onRetry={() => void load()} />
+        </div>
+      ) : loading ? (
+        <div className="admin-body">
+          <LoadingSkeleton rows={3} />
+        </div>
+      ) : !items.length ? (
+        <AdminEmpty title="Chưa có giáo viên hoạt động" />
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm text-left mt-4">
+        <div className="admin-table-scroll">
+          <table className="admin-table">
             <thead>
               <tr>
-                <th className="p-3">Giáo viên</th>
-                <th className="p-3">Buổi hoàn thành</th>
-                <th className="p-3">Báo cáo đúng hạn</th>
-                <th className="p-3">Thực hiện lịch dạy</th>
-                <th className="p-3">Phản hồi học viên</th>
+                <th>Giáo viên</th>
+                <th>Buổi hoàn thành</th>
+                <th>Báo cáo đúng hạn</th>
+                <th>Thực hiện lịch dạy</th>
+                <th>Phản hồi học viên</th>
               </tr>
             </thead>
             <tbody>
               {items.map((item) => (
-                <tr key={item.teacherId} className="border-t border-hairline">
-                  <th className="p-3 font-semibold">{item.teacherName}</th>
-                  <td className="p-3">{item.completedSessions}</td>
-                  <td className="p-3">
-                    {item.onTimeReportRate == null
-                      ? 'Chưa có dữ liệu'
-                      : item.onTimeReportRate + '%'}
+                <tr key={item.teacherId}>
+                  <td>
+                    <div className="admin-person">
+                      <span className="admin-person-mark" aria-hidden="true">
+                        {item.teacherName
+                          .trim()
+                          .split(/\s+/)
+                          .slice(-2)
+                          .map((part) => part.charAt(0))
+                          .join('')}
+                      </span>
+                      <strong>{item.teacherName}</strong>
+                    </div>
                   </td>
-                  <td className="p-3">
-                    {item.teacherReliabilityRate == null
-                      ? 'Chưa có dữ liệu'
-                      : item.teacherReliabilityRate + '%'}
+                  <td className="admin-number">
+                    {item.completedSessions}
+                    <small>buổi đã kết thúc</small>
                   </td>
-                  <td className="p-3">
-                    {item.reviewsCount && item.ratingAvg != null
-                      ? item.ratingAvg.toFixed(1) + '/5 (' + item.reviewsCount + ')'
-                      : 'Chưa có đánh giá'}
+                  <td>
+                    <QualityRate
+                      label={'Báo cáo đúng hạn của ' + item.teacherName}
+                      value={item.onTimeReportRate}
+                    />
+                  </td>
+                  <td>
+                    <QualityRate
+                      label={'Thực hiện lịch dạy của ' + item.teacherName}
+                      value={item.teacherReliabilityRate}
+                    />
+                  </td>
+                  <td>
+                    {item.reviewsCount > 0 && item.ratingAvg != null ? (
+                      <>
+                        <strong>
+                          {item.ratingAvg.toFixed(1)}
+                          <span className="admin-rating-max"> / 5</span>
+                        </strong>
+                        <small>{item.reviewsCount} lượt đánh giá</small>
+                      </>
+                    ) : (
+                      <small>Chưa có đánh giá</small>
+                    )}
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
-          {!items.length && <p className="p-3">Chưa có giáo viên hoạt động.</p>}
         </div>
       )}
-    </Panel>
+    </section>
   );
 }

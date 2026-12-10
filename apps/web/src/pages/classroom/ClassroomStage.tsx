@@ -1373,7 +1373,7 @@ export function ClassroomStage({
                         className="w-full h-full object-contain"
                       />
                       <div className="absolute top-3 left-3 z-10">
-                        <Badge tone="confirmed" className="font-mono shadow-md backdrop-blur-md">
+                        <Badge tone="confirmed" className="font-mono">
                           {partnerName} đang chia sẻ màn hình
                         </Badge>
                       </div>
@@ -1388,7 +1388,7 @@ export function ClassroomStage({
                         className="w-full h-full object-contain"
                       />
                       <div className="absolute top-3 left-3 z-10">
-                        <Badge tone="completed" className="font-mono shadow-md backdrop-blur-md">
+                        <Badge tone="completed" className="font-mono">
                           Bạn đang trình chiếu màn hình cho {partnerName}
                         </Badge>
                       </div>
@@ -1409,25 +1409,25 @@ export function ClassroomStage({
 
                       {/* Top Badges for Primary Stage Partner */}
                       <div className="absolute top-3 left-3 z-10 flex flex-wrap items-center gap-1.5 pointer-events-none">
-                        <span className="px-2.5 py-1 rounded-lg bg-black/75 backdrop-blur-md text-[11px] font-bold text-white border border-white/10 shadow-sm">
+                        <span className="px-2.5 py-1 rounded-[6px] bg-[var(--surface)] text-[11px] font-medium text-white border border-[var(--border)]">
                           {partnerRoleLabel}
                         </span>
                         <span
-                          className={`px-2 py-0.5 rounded-lg text-[11px] font-mono font-bold ${
+                          className={`px-2 py-0.5 rounded-[6px] text-[11px] font-mono font-medium ${
                             partnerOnline
-                              ? 'bg-emerald-500/25 text-emerald-300 border border-emerald-500/40'
-                              : 'bg-amber-500/25 text-amber-200 border border-amber-500/35'
+                              ? 'bg-[var(--status-completed-bg)] text-[var(--success)] border border-[var(--status-completed-border)]'
+                              : 'bg-[var(--status-proposed-bg)] text-[var(--warning)] border border-[var(--status-proposed-border)]'
                           }`}
                         >
                           {partnerOnline ? '● Đang trong phòng' : '○ Chờ vào phòng'}
                         </span>
                         {remoteSpeaking && (
-                          <span className="px-2.5 py-0.5 rounded-lg bg-emerald-400 text-black text-[11px] font-extrabold animate-pulse">
+                          <span className="px-2.5 py-0.5 rounded-[6px] bg-[var(--success)] text-[#111317] text-[11px] font-semibold">
                             Đang nói
                           </span>
                         )}
                         {effectivePartnerHand && (
-                          <span className="px-2 py-0.5 rounded-lg bg-amber-400 text-black text-[11px] font-bold">
+                          <span className="px-2 py-0.5 rounded-[6px] bg-[var(--warning)] text-[#111317] text-[11px] font-semibold">
                             Giơ tay
                           </span>
                         )}
@@ -1437,12 +1437,12 @@ export function ClassroomStage({
                       {(!remoteHasVideo || !effectivePartnerCam) && (
                         <div className="absolute inset-0 z-10 flex flex-col items-center justify-center text-center p-6 space-y-3 pointer-events-none">
                           <div
-                            className={`rounded-full flex items-center justify-center font-mono font-bold border-2 transition-all h-28 w-28 sm:h-32 sm:w-32 text-4xl sm:text-5xl shadow-2xl pointer-events-auto ${
+                            className={`rounded-full flex items-center justify-center font-mono font-semibold border-2 transition-colors h-28 w-28 sm:h-32 sm:w-32 text-4xl sm:text-5xl pointer-events-auto ${
                               remoteSpeaking
-                                ? 'bg-gradient-to-br from-emerald-600/50 to-teal-900 border-emerald-400 text-white ring-8 ring-emerald-500/30 scale-105 shadow-[0_0_40px_rgba(52,211,153,0.4)]'
+                                ? 'bg-[var(--surface-elevated)] border-[var(--success)] text-white'
                                 : partnerOnline
-                                  ? 'bg-gradient-to-br from-zinc-700/60 to-zinc-950 border-white/20 text-white'
-                                  : 'bg-white/5 border-white/10 text-white/50'
+                                  ? 'bg-[var(--surface-elevated)] border-[var(--border)] text-white'
+                                  : 'bg-[var(--surface)] border-[var(--border)] text-white/50'
                             }`}
                           >
                             {partnerInitials}
@@ -1479,8 +1479,8 @@ export function ClassroomStage({
 
                       {/* Bottom-Left Name Pill */}
                       <div className="absolute bottom-3.5 left-3.5 z-10 flex items-center gap-2 pointer-events-none">
-                        <span className="px-3 py-1.5 rounded-xl bg-black/80 backdrop-blur-md text-xs font-semibold text-white flex items-center gap-2 shadow-md border border-white/15">
-                          <span className={effectivePartnerMic ? 'text-emerald-400' : 'text-red-400'}>
+                        <span className="px-3 py-1.5 rounded-[8px] bg-[var(--surface)] text-xs font-medium text-white flex items-center gap-2 border border-[var(--border)]">
+                          <span className={effectivePartnerMic ? 'text-[var(--success)]' : 'text-[var(--error)]'}>
                             {effectivePartnerMic ? <Mic className="h-3.5 w-3.5" /> : <MicOff className="h-3.5 w-3.5" />}
                           </span>
                           <span>{partnerName}</span>
@@ -1502,21 +1502,21 @@ export function ClassroomStage({
 
                       {/* Top Badges for Primary Stage Self */}
                       <div className="absolute top-3 left-3 z-10 flex flex-wrap items-center gap-1.5 pointer-events-none">
-                        <span className="px-2.5 py-1 rounded-lg bg-black/75 backdrop-blur-md text-[11px] font-bold text-teal-300 border border-teal-500/30 shadow-sm">
+                        <span className="px-2.5 py-1 rounded-[6px] bg-[var(--surface)] text-[11px] font-medium text-[var(--accent-text)] border border-[var(--border)]">
                           Bạn · {selfRoleLabel}
                         </span>
                         {usingSyntheticCam && (
-                          <span className="px-1.5 py-0.5 rounded bg-black/60 text-[10px] text-emerald-300 font-mono">
+                          <span className="px-1.5 py-0.5 rounded-[4px] bg-[var(--surface)] text-[10px] text-[var(--success)] font-mono border border-[var(--border)]">
                             Live
                           </span>
                         )}
                         {selfSpeaking && (
-                          <span className="px-2.5 py-0.5 rounded-lg bg-emerald-400 text-black text-[11px] font-extrabold animate-pulse">
+                          <span className="px-2.5 py-0.5 rounded-[6px] bg-[var(--success)] text-[#111317] text-[11px] font-semibold">
                             Đang nói
                           </span>
                         )}
                         {handRaised && (
-                          <span className="px-2 py-0.5 rounded-lg bg-amber-400 text-black text-[11px] font-bold">
+                          <span className="px-2 py-0.5 rounded-[6px] bg-[var(--warning)] text-[#111317] text-[11px] font-semibold">
                             Đang giơ tay
                           </span>
                         )}
@@ -1526,12 +1526,12 @@ export function ClassroomStage({
                       {(!localMediaEnabled || !camOn) && (
                         <div className="absolute inset-0 z-10 flex flex-col items-center justify-center text-center p-6 space-y-3 pointer-events-none">
                           <div
-                            className={`rounded-full flex items-center justify-center font-mono font-bold border-2 transition-all h-28 w-28 sm:h-32 sm:w-32 text-4xl sm:text-5xl shadow-2xl pointer-events-auto ${
+                            className={`rounded-full flex items-center justify-center font-mono font-semibold border-2 transition-colors h-28 w-28 sm:h-32 sm:w-32 text-4xl sm:text-5xl pointer-events-auto ${
                               selfSpeaking
-                                ? 'bg-gradient-to-br from-emerald-600/50 to-teal-900 border-emerald-400 text-white ring-8 ring-emerald-500/30 scale-105 shadow-[0_0_40px_rgba(52,211,153,0.4)]'
+                                ? 'bg-[var(--surface-elevated)] border-[var(--success)] text-white'
                                 : micOn
-                                  ? 'bg-gradient-to-br from-zinc-700/60 to-zinc-950 border-white/20 text-white'
-                                  : 'bg-white/5 border-white/10 text-white/50'
+                                  ? 'bg-[var(--surface-elevated)] border-[var(--border)] text-white'
+                                  : 'bg-[var(--surface)] border-[var(--border)] text-white/50'
                             }`}
                           >
                             {selfInitials}
@@ -1560,8 +1560,8 @@ export function ClassroomStage({
 
                       {/* Bottom-Left Name Pill */}
                       <div className="absolute bottom-3.5 left-3.5 z-10 flex items-center gap-2 pointer-events-none">
-                        <span className="px-3 py-1.5 rounded-xl bg-black/80 backdrop-blur-md text-xs font-semibold text-white flex items-center gap-2 shadow-md border border-white/15">
-                          <span className={micOn ? 'text-teal-300' : 'text-red-400'}>
+                        <span className="px-3 py-1.5 rounded-[8px] bg-[var(--surface)] text-xs font-medium text-white flex items-center gap-2 border border-[var(--border)]">
+                          <span className={micOn ? 'text-[var(--accent-text)]' : 'text-[var(--error)]'}>
                             {micOn ? <Mic className="h-3.5 w-3.5" /> : <MicOff className="h-3.5 w-3.5" />}
                           </span>
                           <span>{viewerName} (Bạn)</span>
@@ -1610,7 +1610,7 @@ export function ClassroomStage({
                         ? { left: `${floatingOffset.x}px`, top: `${floatingOffset.y}px` }
                         : undefined
                     }
-                    className={`absolute z-30 transition-shadow duration-150 rounded-2xl overflow-hidden shadow-2xl border-2 bg-[#12151D] group backdrop-blur-md flex flex-col ${
+                    className={`absolute z-30 transition-shadow duration-150 rounded-[10px] overflow-hidden shadow-lg border bg-[var(--surface)] group flex flex-col ${
                       !floatingOffset
                         ? floatingCorner === 'bottom-right'
                           ? 'bottom-4 right-4'
@@ -1628,8 +1628,8 @@ export function ClassroomStage({
                         : 'w-56 sm:w-64 h-36 sm:h-40'
                     } ${
                       (swappedSpotlight ? remoteSpeaking : selfSpeaking)
-                        ? 'border-emerald-400 ring-2 ring-emerald-400/40 shadow-[0_0_20px_rgba(52,211,153,0.35)]'
-                        : 'border-white/20 hover:border-white/40'
+                        ? 'border-[var(--success)]'
+                        : 'border-[var(--border)] hover:border-white/40'
                     }`}
                   >
                     {/* Header Controls Overlay */}
@@ -1697,7 +1697,7 @@ export function ClassroomStage({
                           />
                           {(!localMediaEnabled || !camOn) && (
                             <div className="flex flex-col items-center justify-center p-2 text-center space-y-1">
-                              <div className="h-12 w-12 rounded-full bg-gradient-to-br from-zinc-700/60 to-zinc-950 border border-white/20 flex items-center justify-center font-mono font-bold text-white text-base">
+                              <div className="h-12 w-12 rounded-full bg-[var(--surface-elevated)] border border-[var(--border)] flex items-center justify-center font-mono font-semibold text-white text-base">
                                 {selfInitials}
                               </div>
                               <p className="text-[11px] font-bold text-white truncate max-w-[130px]">
@@ -1739,7 +1739,7 @@ export function ClassroomStage({
                           />
                           {(!remoteHasVideo || !effectivePartnerCam) && (
                             <div className="flex flex-col items-center justify-center p-2 text-center space-y-1">
-                              <div className="h-12 w-12 rounded-full bg-gradient-to-br from-zinc-700/60 to-zinc-950 border border-white/20 flex items-center justify-center font-mono font-bold text-white text-base">
+                              <div className="h-12 w-12 rounded-full bg-[var(--surface-elevated)] border border-[var(--border)] flex items-center justify-center font-mono font-semibold text-white text-base">
                                 {partnerInitials}
                               </div>
                               <p className="text-[11px] font-bold text-white truncate max-w-[130px]">
@@ -1767,12 +1767,12 @@ export function ClassroomStage({
               <div className="classroom-participant-grid relative flex-1 min-h-0 w-full grid grid-cols-1 md:grid-cols-2 gap-3">
                 {/* Tile 1: Partner */}
                 <div
-                  className={`relative rounded-2xl overflow-hidden border bg-[#15171C] flex flex-col items-center justify-center p-3 transition-all w-full h-full min-h-[220px] ${
+                  className={`relative rounded-[10px] overflow-hidden border bg-[var(--surface)] flex flex-col items-center justify-center p-3 transition-colors w-full h-full min-h-[220px] ${
                     remoteSpeaking
-                      ? 'border-2 border-emerald-400 ring-4 ring-emerald-400/25 shadow-[0_0_20px_rgba(52,211,153,0.3)]'
+                      ? 'border-2 border-[var(--success)]'
                       : partnerOnline
-                        ? 'border-white/15'
-                        : 'border-dashed border-white/10 opacity-90'
+                        ? 'border-[var(--border)]'
+                        : 'border-dashed border-[var(--border)] opacity-90'
                   }`}
                 >
                   <video
@@ -1806,7 +1806,7 @@ export function ClassroomStage({
                   </div>
                   {(!remoteHasVideo || !effectivePartnerCam) && (
                     <div className="relative z-10 flex flex-col items-center justify-center text-center p-4 space-y-2.5">
-                      <div className="h-24 w-24 rounded-full flex items-center justify-center font-mono font-bold border-2 border-white/20 bg-gradient-to-br from-zinc-700/50 to-zinc-900 text-white text-3xl">
+                      <div className="h-24 w-24 rounded-full flex items-center justify-center font-mono font-semibold border border-[var(--border)] bg-[var(--surface-elevated)] text-white text-3xl">
                         {partnerInitials}
                       </div>
                       <p className="text-sm font-bold text-white">{partnerName}</p>
@@ -1824,10 +1824,10 @@ export function ClassroomStage({
 
                 {/* Tile 2: Self */}
                 <div
-                  className={`relative rounded-2xl overflow-hidden border bg-[#15171C] flex flex-col items-center justify-center p-3 transition-all w-full h-full min-h-[220px] ${
+                  className={`relative rounded-[10px] overflow-hidden border bg-[var(--surface)] flex flex-col items-center justify-center p-3 transition-colors w-full h-full min-h-[220px] ${
                     selfSpeaking
-                      ? 'border-2 border-emerald-400 ring-4 ring-emerald-400/25 shadow-[0_0_20px_rgba(52,211,153,0.3)]'
-                      : 'border-white/15'
+                      ? 'border-2 border-[var(--success)]'
+                      : 'border-[var(--border)]'
                   }`}
                 >
                   <video
@@ -1851,7 +1851,7 @@ export function ClassroomStage({
                   </div>
                   {(!localMediaEnabled || !camOn) && (
                     <div className="relative z-10 flex flex-col items-center justify-center text-center p-4 space-y-2.5">
-                      <div className="h-24 w-24 rounded-full flex items-center justify-center font-mono font-bold border-2 border-white/20 bg-gradient-to-br from-zinc-700/50 to-zinc-900 text-white text-3xl">
+                      <div className="h-24 w-24 rounded-full flex items-center justify-center font-mono font-semibold border border-[var(--border)] bg-[var(--surface-elevated)] text-white text-3xl">
                         {selfInitials}
                       </div>
                       <p className="text-sm font-bold text-white">{viewerName} (Bạn)</p>

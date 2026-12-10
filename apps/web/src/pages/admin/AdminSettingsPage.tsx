@@ -1,419 +1,502 @@
-import { SectionBanner } from '@/components/ui/SectionBanner';
+import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Save } from 'lucide-react';
-import { apiJson, getAccessToken, type ApiAuditLogDto } from '@/lib/apiClient';
-import { usePlatformStore } from '@/stores/usePlatformStore';
+import { CalendarDays, RefreshCw, Save, SlidersHorizontal, Users } from 'lucide-react';
+import { apiJson, type ApiAuditLogDto } from '@/lib/apiClient';
 import { useUIStore } from '@/stores/useUIStore';
-import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { Panel } from '@/components/ui/Panel';
 import { BankAccountSettings } from '@/components/ui/BankAccountSettings';
+import { ErrorNotice, LoadingSkeleton } from '@/components/ui/States';
+import {
+  AdminPage,
+  AdminSection,
+  AdminTabs,
+  AdminPager,
+  AdminEmpty,
+  adminDate,
+} from '@/components/admin/AdminWorkspace';
 
-interface SettingsFormState {
-  cancelFreeHours: number;
-  rescheduleFreeHours: number;
-  teacherLateMinutes: number;
-  reportDueHours: number;
-  skillEmaAlpha: number;
-  defaultMaxStudentsPerTeacher: number;
-  enrollmentHoldMinutes: number;
-  defaultSessions: number;
-  sessionsPerWeek: number;
-  remedialSessions: number;
-}
+const POLICY_FIELDS = [
+  {
+    key: 'policies.cancelFreeHours',
+    field: 'hours',
+    label: 'Hạn hủy miễn phí trước giờ học',
+    unit: 'giờ',
+    initial: 12,
+    min: 1,
+    max: 72,
+  },
+  {
+    key: 'policies.rescheduleFreeHours',
+    field: 'hours',
+    label: 'Hạn đổi lịch trước giờ học',
+    unit: 'giờ',
+    initial: 12,
+    min: 1,
+    max: 72,
+  },
+  {
+    key: 'policies.noShowMinutes',
+    field: 'minutes',
+    label: 'Chờ trước khi xác định vắng mặt',
+    unit: 'phút',
+    initial: 10,
+    min: 1,
+    max: 30,
+  },
+  {
+    key: 'policies.reportDueHours',
+    field: 'hours',
+    label: 'Hạn giáo viên nộp nhận xét sau buổi',
+    unit: 'giờ',
+    initial: 24,
+    min: 6,
+    max: 72,
+  },
+  {
+    key: 'policies.defaultMaxStudentsPerTeacher',
+    field: 'count',
+    label: 'Số học viên tối đa mặc định cho giáo viên mới',
+    unit: 'học viên',
+    initial: 20,
+    min: 1,
+    max: 50,
+  },
+  {
+    key: 'policies.enrollmentHoldMinutes',
+    field: 'minutes',
+    label: 'Thời gian giữ chỗ chờ thanh toán',
+    unit: 'phút',
+    initial: 30,
+    min: 5,
+    max: 1440,
+  },
+  {
+    key: 'policies.skillEmaAlpha',
+    field: 'alpha',
+    label: 'Trọng số của đánh giá kỹ năng mới',
+    unit: '0,05–1',
+    initial: 0.3,
+    min: 0.05,
+    max: 1,
+    step: 0.05,
+  },
+];
+const LEARNING_FIELDS = [
+  {
+    key: 'defaultSessions',
+    label: 'Số buổi phân bổ ban đầu khi chưa có gói',
+    initial: 12,
+    min: 4,
+    max: 60,
+  },
+  { key: 'sessionsPerWeek', label: 'Nhịp học mặc định mỗi tuần', initial: 2, min: 1, max: 7 },
+  { key: 'remedialSessions', label: 'Số buổi đề xuất củng cố', initial: 2, min: 1, max: 20 },
+  { key: 'masteryThreshold', label: 'Điểm tối thiểu để đạt chặng', initial: 75, min: 50, max: 95 },
+  {
+    key: 'minEvidenceForCompletion',
+    label: 'Số đánh giá tối thiểu để xác nhận đạt',
+    initial: 2,
+    min: 2,
+    max: 10,
+  },
+  { key: 'evidenceMaxAgeDays', label: 'Hiệu lực đánh giá (ngày)', initial: 90, min: 14, max: 365 },
+  {
+    key: 'sessionsPerCefrStep',
+    label: 'Buổi phân bổ ban đầu cho mỗi mức CEFR',
+    initial: 6,
+    min: 2,
+    max: 30,
+  },
+  {
+    key: 'trendWindow',
+    label: 'Số buổi gần nhất để theo dõi tốc độ học',
+    initial: 5,
+    min: 3,
+    max: 15,
+  },
+  {
+    key: 'maxEstimatedSessions',
+    label: 'Giới hạn số buổi dự phóng',
+    initial: 60,
+    min: 12,
+    max: 200,
+  },
+  {
+    key: 'minHomeworkForAdjustment',
+    label: 'Số bài trước khi đề xuất điều chỉnh',
+    initial: 3,
+    min: 2,
+    max: 10,
+  },
+];
+const ENTITIES: Record<string, string> = {
+  Setting: 'Cài đặt',
+  Payment: 'Thanh toán',
+  Invoice: 'Hóa đơn',
+  Enrollment: 'Gói đăng ký',
+  TeacherApplication: 'Hồ sơ giáo viên',
+  TeacherPayroll: 'Bảng công',
+  QualityAlert: 'Chất lượng giảng dạy',
+  PlacementSubmission: 'Bài kiểm tra đầu vào',
+  StudentProfile: 'Hồ sơ học viên',
+  Session: 'Buổi học',
+  Course: 'Khóa học',
+  CoursePackage: 'Gói học',
+  LearningPath: 'Lộ trình',
+};
+const ACTIONS: Record<string, string> = {
+  'setting.updated': 'Cập nhật cài đặt',
+  'payment.confirmed': 'Xác nhận học phí',
+  'invoice.refunded': 'Ghi nhận hoàn tiền',
+  'teacher.application_reviewed': 'Xét duyệt hồ sơ giáo viên',
+  'teacher.profile_updated': 'Cập nhật giáo viên',
+  'payroll.generated': 'Tổng hợp bảng công',
+  'payroll.adjusted': 'Điều chỉnh thù lao',
+  'payroll.approved': 'Duyệt bảng công',
+  'payroll.paid': 'Ghi nhận chi trả',
+  'student.profile_updated': 'Cập nhật hồ sơ học viên',
+  'course.updated': 'Cập nhật khóa học',
+  'course.created': 'Tạo khóa học',
+  'package.created': 'Tạo gói học',
+  'package.updated': 'Cập nhật gói học',
+  'placement.assigned': 'Phân công chấm bài',
+  'quality_alert.updated': 'Xử lý vấn đề giảng dạy',
+};
 
 export default function AdminSettingsPage() {
   const [params, setParams] = useSearchParams();
-  const settingsTab = ['rules', 'bank', 'history'].includes(params.get('tab') ?? '')
-    ? params.get('tab')!
-    : 'rules';
-  const { pushToast } = useUIStore();
-  const { settings, auditLogs } = usePlatformStore();
-
-  const [form, setForm] = useState<SettingsFormState>({
-    cancelFreeHours: settings.cancelFreeHours,
-    rescheduleFreeHours: settings.rescheduleFreeHours,
-    teacherLateMinutes: settings.teacherLateMinutes,
-    reportDueHours: settings.reportDueHours,
-    skillEmaAlpha: 0.3,
-    defaultMaxStudentsPerTeacher: 1,
-    enrollmentHoldMinutes: 30,
-    defaultSessions: 12,
-    sessionsPerWeek: 2,
-    remedialSessions: 2,
-  });
+  const tab = (
+    ['rules', 'bank', 'history'].includes(params.get('tab') || '') ? params.get('tab') : 'rules'
+  ) as 'rules' | 'bank' | 'history';
+  const [values, setValues] = useState<Record<string, number>>({});
+  const [baseline, setBaseline] = useState('');
+  const [learning, setLearning] = useState<Record<string, unknown>>({});
+  const [logs, setLogs] = useState<ApiAuditLogDto[]>([]);
+  const [page, setPage] = useState(1);
+  const [entity, setEntity] = useState('');
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [ready, setReady] = useState(false);
+  const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
-  const [academicPolicies, setAcademicPolicies] = useState({
-    masteryThreshold: 75,
-    minEvidenceForCompletion: 2,
-    evidenceMaxAgeDays: 90,
-    sessionsPerCefrStep: 6,
-    trendWindow: 5,
-    maxEstimatedSessions: 60,
-    minHomeworkForAdjustment: 3,
-  });
-  const [liveAuditLogs, setLiveAuditLogs] = useState<ApiAuditLogDto[] | null>(null);
-
-  const loadSettingsAndAudit = useCallback(async () => {
-    if (!getAccessToken()) return;
-    const [setRes, auditRes] = await Promise.all([
-      apiJson<Record<string, Record<string, unknown>>>('/api/v1/settings'),
-      apiJson<{ items: ApiAuditLogDto[] }>('/api/v1/settings/audit-logs?limit=25'),
-    ]);
-
-    if (setRes.ok) {
-      const s = setRes.data;
-      setAcademicPolicies(
-        (previous) =>
-          Object.fromEntries(
-            Object.entries(previous).map(([key, fallback]) => [
-              key,
-              Number(s['policies.learning']?.[key] ?? fallback),
-            ]),
-          ) as typeof previous,
-      );
-      setForm({
-        cancelFreeHours: Number(s['policies.cancelFreeHours']?.hours ?? 12),
-        rescheduleFreeHours: Number(s['policies.rescheduleFreeHours']?.hours ?? 12),
-        teacherLateMinutes: Number(s['policies.noShowMinutes']?.minutes ?? 10),
-        reportDueHours: Number(s['policies.reportDueHours']?.hours ?? 24),
-        skillEmaAlpha: Number(s['policies.skillEmaAlpha']?.alpha ?? 0.3),
-        defaultMaxStudentsPerTeacher: Number(
-          s['policies.defaultMaxStudentsPerTeacher']?.count ?? 1,
-        ),
-        enrollmentHoldMinutes: Number(s['policies.enrollmentHoldMinutes']?.minutes ?? 30),
-        defaultSessions: Number(s['policies.learning']?.defaultSessions ?? 12),
-        sessionsPerWeek: Number(s['policies.learning']?.sessionsPerWeek ?? 2),
-        remedialSessions: Number(s['policies.learning']?.remedialSessions ?? 2),
-      });
-    }
-
-    if (auditRes.ok) {
-      setLiveAuditLogs(auditRes.data.items);
-    }
+  const pushToast = useUIStore((state) => state.pushToast);
+  const loadSettings = useCallback(async () => {
+    setLoading(true);
+    const result = await apiJson<Record<string, Record<string, unknown>>>('/api/v1/settings');
+    if (result.ok) {
+      const next = Object.fromEntries([
+        ...POLICY_FIELDS.map((field) => [
+          field.key,
+          Number(result.data[field.key]?.[field.field] ?? field.initial),
+        ]),
+        ...LEARNING_FIELDS.map((field) => [
+          field.key,
+          Number(result.data['policies.learning']?.[field.key] ?? field.initial),
+        ]),
+      ]);
+      setValues(next);
+      setBaseline(JSON.stringify(next));
+      setLearning(result.data['policies.learning'] || {});
+      setReady(true);
+      setError('');
+    } else setError(result.message);
+    setLoading(false);
   }, []);
-
+  const loadLogs = useCallback(async () => {
+    setLoading(true);
+    const query = new URLSearchParams({ page: String(page), limit: '20' });
+    if (entity) query.set('entity', entity);
+    const result = await apiJson<{ items: ApiAuditLogDto[]; meta: { total: number } }>(
+      '/api/v1/settings/audit-logs?' + query,
+    );
+    if (result.ok) {
+      setLogs(result.data.items);
+      setTotal(result.data.meta.total);
+      setError('');
+    } else setError(result.message);
+    setLoading(false);
+  }, [page, entity]);
   useEffect(() => {
-    void loadSettingsAndAudit();
-  }, [loadSettingsAndAudit]);
-
-  const handleSave = async (e: FormEvent) => {
-    e.preventDefault();
-
-    if (getAccessToken()) {
-      setSaving(true);
-      const updates = [
-        {
-          key: 'policies.learning',
-          value: {
-            ...academicPolicies,
-            defaultSessions: form.defaultSessions,
-            sessionsPerWeek: form.sessionsPerWeek,
-            remedialSessions: form.remedialSessions,
-          },
+    void loadSettings();
+  }, [loadSettings]);
+  useEffect(() => {
+    if (tab === 'history') void loadLogs();
+  }, [tab, loadLogs]);
+  const dirty = ready && JSON.stringify(values) !== baseline;
+  const save = async () => {
+    if (!ready || saving || !dirty) return;
+    setSaving(true);
+    const updates = [
+      ...POLICY_FIELDS.map((field) => ({
+        key: field.key,
+        value: { [field.field]: values[field.key] },
+      })),
+      {
+        key: 'policies.learning',
+        value: {
+          ...learning,
+          ...Object.fromEntries(LEARNING_FIELDS.map((field) => [field.key, values[field.key]])),
         },
-        { key: 'policies.cancelFreeHours', value: { hours: form.cancelFreeHours } },
-        { key: 'policies.rescheduleFreeHours', value: { hours: form.rescheduleFreeHours } },
-        { key: 'policies.noShowMinutes', value: { minutes: form.teacherLateMinutes } },
-        { key: 'policies.reportDueHours', value: { hours: form.reportDueHours } },
-        { key: 'policies.skillEmaAlpha', value: { alpha: form.skillEmaAlpha } },
-        {
-          key: 'policies.defaultMaxStudentsPerTeacher',
-          value: { count: Math.max(1, form.defaultMaxStudentsPerTeacher) },
-        },
-        {
-          key: 'policies.enrollmentHoldMinutes',
-          value: { minutes: Math.max(5, form.enrollmentHoldMinutes) },
-        },
-      ];
-      const results = await Promise.all(
-        updates.map((u) =>
-          apiJson('/api/v1/settings', {
-            method: 'PUT',
-            body: JSON.stringify(u),
-          }),
-        ),
-      );
-      setSaving(false);
-
-      const firstErr = results.find((r) => !r.ok);
-      if (firstErr && !firstErr.ok) {
-        pushToast({
-          tone: 'danger',
-          title: 'Lưu chính sách thất bại',
-          description: firstErr.message,
-        });
-        return;
-      }
-
+      },
+    ];
+    const result = await apiJson('/api/v1/settings/batch', {
+      method: 'PUT',
+      body: JSON.stringify({ updates }),
+    });
+    setSaving(false);
+    if (result.ok) {
+      setBaseline(JSON.stringify(values));
       pushToast({
         tone: 'success',
-        title: 'Đã lưu chính sách vào Settings & ghi Nhật ký hoạt động',
-        description: `cancelFreeHours=${form.cancelFreeHours}h · skillEmaAlpha=${form.skillEmaAlpha}`,
+        title: 'Đã lưu toàn bộ quy định',
+        description: 'Các thay đổi đã được ghi vào lịch sử hoạt động.',
       });
-      await loadSettingsAndAudit();
-      return;
-    }
-
-    pushToast({ tone: 'danger', title: 'Vui lòng đăng nhập lại để lưu cài đặt.' });
+    } else
+      pushToast({ tone: 'danger', title: 'Chưa lưu được quy định', description: result.message });
   };
 
-  const renderedAuditRows = liveAuditLogs
-    ? liveAuditLogs.map((l) => ({
-        id: l.id,
-        actor: l.actorId ? `ID:${l.actorId.slice(-6)}` : 'System',
-        role: l.entity,
-        action: `${l.action}${l.entityId ? ` (${l.entityId})` : ''}${l.after ? ` → ${JSON.stringify(l.after)}` : ''}`,
-        decisionStatus: undefined as string | undefined,
-        timestampLabel: l.ip ?? 'audit-db',
-      }))
-    : auditLogs;
-
+  const renderPolicyField = (field: (typeof POLICY_FIELDS)[number]) => (
+    <label className="admin-policy-row" key={field.key}>
+      <span>{field.label}</span>
+      <span className="admin-policy-input">
+        <input
+          type="number"
+          required
+          aria-label={field.label}
+          disabled={!ready || saving}
+          min={field.min}
+          max={field.max}
+          step={field.step || 1}
+          value={values[field.key] ?? ''}
+          onChange={(e) =>
+            setValues((previous) => ({
+              ...previous,
+              [field.key]: Number(e.target.value),
+            }))
+          }
+        />
+        <span aria-hidden="true">{field.unit}</span>
+      </span>
+    </label>
+  );
   return (
-    <div className="space-y-6">
-      <SectionBanner kind="settings">
-        <div>
-          <h1 className="text-2xl font-bold text-ink">Cài đặt hệ thống</h1>
-          <p className="text-sm text-ink-secondary mt-0.5">
-            Quản lý quy định đặt lịch, đánh giá học tập và xem lịch sử thay đổi.
-          </p>
-        </div>
-      </SectionBanner>
-
-      <nav className="workspace-tabs" aria-label="Cài đặt hệ thống">
-        {Object.entries({ rules: 'Quy định', bank: 'Thanh toán', history: 'Lịch sử' }).map(
-          ([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              aria-current={settingsTab === key ? 'page' : undefined}
-              onClick={() => setParams({ tab: key })}
+    <AdminPage
+      title="Cài đặt & lịch sử"
+      description="Quản lý chính sách vận hành và tra cứu ai đã thay đổi dữ liệu."
+      actions={
+        <Button
+          variant="secondary"
+          disabled={loading || saving || dirty}
+          onClick={() => void (tab === 'history' ? loadLogs() : loadSettings())}
+        >
+          <RefreshCw size={15} />
+          Cập nhật
+        </Button>
+      }
+    >
+      {error && (
+        <ErrorNotice
+          message={error}
+          onRetry={() => void (tab === 'history' ? loadLogs() : loadSettings())}
+        />
+      )}
+      <AdminSection>
+        <AdminTabs
+          value={tab}
+          onChange={(value) => setParams({ tab: value })}
+          label="Cài đặt hệ thống"
+          items={[
+            { value: 'rules', label: 'Quy định đào tạo' },
+            { value: 'bank', label: 'Tài khoản nhận học phí' },
+            { value: 'history', label: 'Lịch sử hoạt động' },
+          ]}
+        />
+        {tab === 'rules' &&
+          (loading && !ready ? (
+            <div className="admin-body">
+              <LoadingSkeleton rows={5} />
+            </div>
+          ) : (
+            <form
+              className="admin-form admin-settings-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void save();
+              }}
             >
-              {label}
-            </button>
-          ),
-        )}
-      </nav>
-      {settingsTab === 'bank' && <BankAccountSettings />}
-
-      <div className="settings-workspace">
-        <Panel hidden={settingsTab !== 'rules'}>
-          <h2 className="text-base font-bold text-ink mb-4">Quy định đặt lịch & đánh giá</h2>
-          <form onSubmit={(e) => void handleSave(e)} className="space-y-4">
-            <details className="workspace-disclosure">
-              <summary>Kế hoạch học &amp; ôn bổ sung</summary>
-              <div className="space-y-3 py-3">
-                {(
-                  [
-                    ['defaultSessions', 'Số buổi lộ trình mặc định (khi chưa có gói)', 4, 60],
-                    ['sessionsPerWeek', 'Số buổi học mỗi tuần mặc định', 1, 7],
-                    ['remedialSessions', 'Số buổi đề xuất ôn bổ sung sau khi chưa đạt', 1, 20],
-                  ] as const
-                ).map(([key, label, min, max]) => (
-                  <label key={key} className="block text-xs text-ink-secondary">
-                    {label}
-                    <input
-                      type="number"
-                      required
-                      min={min}
-                      max={max}
-                      value={form[key]}
-                      onChange={(event) => setForm({ ...form, [key]: Number(event.target.value) })}
-                      className="w-full h-9 mt-1 px-3 border border-hairline bg-surface rounded-lg text-ink"
-                    />
-                  </label>
-                ))}
-              </div>
-            </details>
-            <div>
-              <label htmlFor="set-cancel" className="block text-xs font-semibold text-ink mb-1">
-                Hạn huỷ buổi miễn phí (giờ trước giờ học)
-              </label>
-              <input
-                id="set-cancel"
-                type="number"
-                min={1}
-                max={72}
-                value={form.cancelFreeHours}
-                onChange={(e) => setForm({ ...form, cancelFreeHours: Number(e.target.value) })}
-                className="w-full h-9 px-3 rounded-[var(--radius-md)] bg-surface border border-hairline-strong font-mono text-sm text-ink"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="set-resched" className="block text-xs font-semibold text-ink mb-1">
-                Hạn đổi lịch miễn phí (giờ trước giờ học)
-              </label>
-              <input
-                id="set-resched"
-                type="number"
-                min={1}
-                max={72}
-                value={form.rescheduleFreeHours}
-                onChange={(e) => setForm({ ...form, rescheduleFreeHours: Number(e.target.value) })}
-                className="w-full h-9 px-3 rounded-[var(--radius-md)] bg-surface border border-hairline-strong font-mono text-sm text-ink"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="set-late" className="block text-xs font-semibold text-ink mb-1">
-                Ngưỡng vắng mặt No-show (phút)
-              </label>
-              <input
-                id="set-late"
-                type="number"
-                min={1}
-                max={30}
-                value={form.teacherLateMinutes}
-                onChange={(e) => setForm({ ...form, teacherLateMinutes: Number(e.target.value) })}
-                className="w-full h-9 px-3 rounded-[var(--radius-md)] bg-surface border border-hairline-strong font-mono text-sm text-ink"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="set-report" className="block text-xs font-semibold text-ink mb-1">
-                SLA nộp báo cáo buổi học (giờ)
-              </label>
-              <input
-                id="set-report"
-                type="number"
-                min={6}
-                max={72}
-                value={form.reportDueHours}
-                onChange={(e) => setForm({ ...form, reportDueHours: Number(e.target.value) })}
-                className="w-full h-9 px-3 rounded-[var(--radius-md)] bg-surface border border-hairline-strong font-mono text-sm text-ink"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="set-ema" className="block text-xs font-semibold text-ink mb-1">
-                Hệ số EMA kỹ năng (`policies.skillEmaAlpha`)
-              </label>
-              <input
-                id="set-ema"
-                type="number"
-                step="0.05"
-                min={0.05}
-                max={1}
-                value={form.skillEmaAlpha}
-                onChange={(e) => setForm({ ...form, skillEmaAlpha: Number(e.target.value) })}
-                className="w-full h-9 px-3 rounded-[var(--radius-md)] bg-surface border border-hairline-strong font-mono text-sm text-ink"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="set-max-stu" className="block text-xs font-semibold text-ink mb-1">
-                Số học viên tối đa / Giảng viên (1-1 = 1)
-              </label>
-              <input
-                id="set-max-stu"
-                type="number"
-                min={1}
-                max={50}
-                value={form.defaultMaxStudentsPerTeacher}
-                onChange={(e) =>
-                  setForm({ ...form, defaultMaxStudentsPerTeacher: Number(e.target.value) })
-                }
-                className="w-full h-9 px-3 rounded-[var(--radius-md)] bg-surface border border-hairline-strong font-mono text-sm text-ink"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="set-hold-min" className="block text-xs font-semibold text-ink mb-1">
-                Thời gian giữ chỗ giảng viên khi chờ thanh toán (phút)
-              </label>
-              <input
-                id="set-hold-min"
-                type="number"
-                min={5}
-                max={1440}
-                value={form.enrollmentHoldMinutes}
-                onChange={(e) =>
-                  setForm({ ...form, enrollmentHoldMinutes: Number(e.target.value) })
-                }
-                className="w-full h-9 px-3 rounded-[var(--radius-md)] bg-surface border border-hairline-strong font-mono text-sm text-ink"
-              />
-            </div>
-
-            <details className="col-span-full">
-              <summary className="font-bold cursor-pointer">Quy tắc theo dõi lộ trình</summary>
-              <div className="grid sm:grid-cols-2 gap-3 mt-3">
-                {(
-                  [
-                    ['masteryThreshold', 'Điểm kỹ năng tối thiểu để đạt chặng', 50, 95],
-                    ['minEvidenceForCompletion', 'Số buổi có đánh giá để xác nhận đạt', 2, 10],
-                    ['evidenceMaxAgeDays', 'Hiệu lực đánh giá (ngày)', 14, 365],
-                    [
-                      'sessionsPerCefrStep',
-                      'Số buổi phân bổ ban đầu cho mỗi mức CEFR (giáo viên cần duyệt)',
-                      2,
-                      30,
-                    ],
-                    ['trendWindow', 'Số buổi gần nhất dùng theo dõi tốc độ học', 3, 15],
-                    ['maxEstimatedSessions', 'Giới hạn dự phóng số buổi', 12, 200],
-                    [
-                      'minHomeworkForAdjustment',
-                      'Số bài liên tiếp trước khi đề xuất điều chỉnh',
-                      2,
-                      10,
-                    ],
-                  ] as const
-                ).map(([key, label, min, max]) => (
-                  <label key={key} className="text-sm">
-                    {label}
-                    <input
-                      type="number"
-                      required
-                      min={min}
-                      max={max}
-                      value={academicPolicies[key]}
-                      onChange={(e) =>
-                        setAcademicPolicies({ ...academicPolicies, [key]: Number(e.target.value) })
-                      }
-                      className="block w-full p-2 border border-hairline rounded-lg bg-surface"
-                    />
-                  </label>
-                ))}
-              </div>
-            </details>
-            <Button type="submit" variant="primary" size="md" className="w-full" disabled={saving}>
-              <Save className="h-4 w-4" aria-hidden="true" />
-              <span>{saving ? 'Đang lưu...' : 'Lưu thay đổi'}</span>
-            </Button>
-          </form>
-        </Panel>
-
-        <Panel className="space-y-3" hidden={settingsTab !== 'history'}>
-          <div className="flex items-center justify-between">
-            <h2 className="text-base font-bold text-ink">Lịch sử hoạt động</h2>
-            <Badge tone="neutral" className="font-mono">
-              {renderedAuditRows.length} bản ghi
-            </Badge>
-          </div>
-
-          <div className="divide-y divide-hairline">
-            {renderedAuditRows.map((log) => (
-              <div key={log.id} className="py-3 first:pt-0 last:pb-0 space-y-1">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-ink">
-                    {log.actor} <span className="font-normal text-ink-muted">({log.role})</span>
-                  </span>
-                  <div className="flex items-center gap-2">
-                    {log.decisionStatus && (
-                      <Badge tone={log.decisionStatus === 'accepted' ? 'completed' : 'neutral'}>
-                        {log.decisionStatus}
-                      </Badge>
-                    )}
-                    <span className="font-mono text-xs text-ink-muted">{log.timestampLabel}</span>
-                  </div>
+              <div className="admin-settings-group">
+                <div className="admin-settings-intro">
+                  <CalendarDays size={27} strokeWidth={1.4} aria-hidden="true" />
+                  <h2>Lịch học & vận hành</h2>
+                  <p>Giới hạn thời gian áp dụng cho việc hủy, đổi lịch và xác nhận vắng mặt.</p>
                 </div>
-                <p className="text-xs text-ink-secondary break-words">{log.action}</p>
+                <div className="admin-policy-fields">
+                  {POLICY_FIELDS.slice(0, 3).map(renderPolicyField)}
+                </div>
               </div>
-            ))}
+              <div className="admin-settings-group">
+                <div className="admin-settings-intro">
+                  <Users size={27} strokeWidth={1.4} aria-hidden="true" />
+                  <h2>Giảng dạy & đăng ký</h2>
+                  <p>Quy định về nhận xét, khả năng tiếp nhận học viên và giữ chỗ thanh toán.</p>
+                </div>
+                <div className="admin-policy-fields">
+                  {POLICY_FIELDS.slice(3, 6).map(renderPolicyField)}
+                </div>
+              </div>
+              <div className="admin-settings-group">
+                <div className="admin-settings-intro">
+                  <SlidersHorizontal size={27} strokeWidth={1.4} aria-hidden="true" />
+                  <h2>Đánh giá & lộ trình</h2>
+                  <p>
+                    Điều chỉnh cách tổng hợp năng lực. Kết quả đánh giá thực tế là căn cứ cập nhật.
+                  </p>
+                </div>
+                <div className="admin-policy-fields">
+                  {POLICY_FIELDS.slice(6).map(renderPolicyField)}
+                  <details className="admin-learning-policy">
+                    <summary>Quy định đánh giá & phân bổ lộ trình</summary>
+                    <p className="admin-review-copy">
+                      Phân bổ là đề xuất cần được duyệt. Dự phóng tiến bộ cần có kết quả đánh giá
+                      thực tế.
+                    </p>
+                    {LEARNING_FIELDS.map((field) => (
+                      <label className="admin-policy-row" key={field.key}>
+                        <span>{field.label}</span>
+                        <input
+                          type="number"
+                          required
+                          aria-label={field.label}
+                          disabled={!ready || saving}
+                          min={field.min}
+                          max={field.max}
+                          value={values[field.key] ?? ''}
+                          onChange={(e) =>
+                            setValues((previous) => ({
+                              ...previous,
+                              [field.key]: Number(e.target.value),
+                            }))
+                          }
+                        />
+                      </label>
+                    ))}
+                  </details>
+                </div>
+              </div>
+              <div className="admin-dialog-actions">
+                <span className="admin-review-copy">
+                  {dirty
+                    ? 'Có thay đổi chưa lưu'
+                    : ready
+                      ? 'Đang sử dụng quy định đã lưu'
+                      : 'Chưa tải được cài đặt'}
+                </span>
+                <Button type="submit" disabled={!dirty || saving || !ready}>
+                  <Save size={15} />
+                  {saving ? 'Đang lưu…' : 'Lưu quy định'}
+                </Button>
+              </div>
+            </form>
+          ))}
+        {tab === 'bank' && (
+          <div className="admin-body">
+            <BankAccountSettings />
           </div>
-        </Panel>
-      </div>
-    </div>
+        )}
+        {tab === 'history' && (
+          <>
+            <header className="admin-section-heading">
+              <div>
+                <h2>Lịch sử hoạt động</h2>
+                <p>Tra cứu thao tác theo thời gian và người thực hiện.</p>
+              </div>
+            </header>
+            <div className="admin-toolbar">
+              <select
+                aria-label="Nhóm lịch sử hoạt động"
+                value={entity}
+                onChange={(e) => {
+                  setEntity(e.target.value);
+                  setPage(1);
+                }}
+              >
+                <option value="">Tất cả nhóm nghiệp vụ</option>
+                {Object.entries(ENTITIES).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+              <span className="admin-review-copy">{total} hoạt động được ghi nhận</span>
+            </div>
+            {loading ? (
+              <div className="admin-body">
+                <LoadingSkeleton rows={4} />
+              </div>
+            ) : !logs.length ? (
+              <AdminEmpty title="Chưa có hoạt động phù hợp" />
+            ) : (
+              <div className="admin-table-scroll">
+                <table className="admin-table">
+                  <thead>
+                    <tr>
+                      <th>Thời gian</th>
+                      <th>Người thực hiện</th>
+                      <th>Thao tác</th>
+                      <th>Nội dung</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {logs.map((log) => (
+                      <tr key={log.id}>
+                        <td className="admin-number">{adminDate(log.createdAt)}</td>
+                        <td>
+                          {log.actorName ||
+                            (log.actorId
+                              ? 'Tài khoản không còn trong hệ thống'
+                              : 'Hệ thống tự động')}
+                        </td>
+                        <td>
+                          <strong>{ACTIONS[log.action] || 'Thao tác hệ thống'}</strong>
+                          <small>{ENTITIES[log.entity] || log.entity}</small>
+                        </td>
+                        <td>
+                          <details>
+                            <summary className="admin-link">Xem thay đổi</summary>
+                            <div className="admin-audit-detail">
+                              <p>Loại thao tác: {log.action}</p>
+                              <p>Mã bản ghi: {log.entityId || 'Chưa có'}</p>
+                              {log.before && (
+                                <>
+                                  <strong>Trước thay đổi</strong>
+                                  <pre>{JSON.stringify(log.before, null, 2)}</pre>
+                                </>
+                              )}
+                              {log.after && (
+                                <>
+                                  <strong>Sau thay đổi</strong>
+                                  <pre>{JSON.stringify(log.after, null, 2)}</pre>
+                                </>
+                              )}
+                            </div>
+                          </details>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <AdminPager
+              page={page}
+              total={total}
+              limit={20}
+              onChange={setPage}
+              disabled={loading}
+            />
+          </>
+        )}
+      </AdminSection>
+    </AdminPage>
   );
 }

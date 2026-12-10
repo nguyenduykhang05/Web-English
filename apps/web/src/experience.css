@@ -1559,26 +1559,26 @@
 }
 
 [data-theme='dark'] .school-public {
-  --school-paper: #101c2c;
-  --school-bar: #162438;
-  --school-ink: #edf3ff;
-  --school-muted: #b3c2d6;
-  --school-rule: #2a3d55;
-  --school-wash: #21375b;
-  background: #101c2c;
+  --school-paper: var(--background);
+  --school-bar: var(--surface);
+  --school-ink: var(--text-primary);
+  --school-muted: var(--text-secondary);
+  --school-rule: var(--border);
+  --school-wash: var(--surface-elevated);
+  background: var(--background);
 }
 [data-theme='dark'] .school-public .school-header {
-  background: #142236ed;
-  border-color: #2a3d55;
+  background: var(--surface);
+  border-color: var(--border);
 }
 [data-theme='dark'] .marketing-home {
-  --m-ink: #e4edfa;
-  --m-muted: #aabdd4;
-  --m-line: #2c405b;
-  --m-wash: #192d45;
-  --m-blue: #99baff;
-  --m-teal: #8bc5ae;
-  background: #101c2c;
+  --m-ink: var(--text-primary);
+  --m-muted: var(--text-secondary);
+  --m-line: var(--border);
+  --m-wash: var(--surface-elevated);
+  --m-blue: var(--accent-text);
+  --m-teal: var(--accent-text);
+  background: var(--background);
 }
 [data-theme='dark'] .marketing-button.is-primary {
   background: #3d6bd0;
@@ -1649,23 +1649,29 @@
   border-color: #2a3d55;
 }
 [data-theme='dark'] .workspace-shell {
-  --bg-canvas: #101c2c;
-  --bg-subtle: #1c2f48;
-  --border-hairline: #2c405a;
-  --text-primary: #e8f0fc;
-  --text-secondary: #b2c2d8;
-  --text-muted: #a7bbd5;
-  --accent: #a0bfff;
-  --ink-btn: #3e6bd4;
-  --professional-line: #2c405a;
-  --professional-tint: #203958;
+  --bg-canvas: var(--background);
+  --bg-surface: var(--surface);
+  --bg-subtle: var(--surface-elevated);
+  --bg-hover: var(--surface-hover);
+  --border-hairline: var(--border);
+  --border-strong: #3a424e;
+  --text-primary: #edeff2;
+  --text-secondary: #9ca3af;
+  --text-muted: #6b7280;
+  --accent: var(--accent-text);
+  --accent-soft: var(--primary-subtle);
+  --ink-btn: var(--primary);
+  --ink-btn-hover: var(--primary-hover);
+  --professional-line: var(--border);
+  --professional-tint: var(--surface-elevated);
+  background: var(--background);
   background-image: none;
 }
 [data-theme='dark'] .school-public .auth-experience {
-  border-color: #2b405b;
+  border-color: var(--border);
 }
 [data-theme='dark'] .school-public .auth-presentation {
-  background: #1a3455;
+  background: var(--surface);
 }
 
 @media (max-width: 1180px) {

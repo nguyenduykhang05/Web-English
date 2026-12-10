@@ -39,6 +39,7 @@ const definition = swaggerJsdoc({
       { name: 'LearningPaths', description: 'Kiểm tra đầu vào thích ứng, lộ trình & phê duyệt đề xuất rule/AI' },
       { name: 'Curriculum', description: 'Kho bài học tuyển chọn & bài tập 5 dạng' },
       { name: 'Practice', description: 'Flashcard SRS, đồng bộ từ vựng 1-1, Dictation/Shadowing & Bảng IPA 44 âm' },
+      { name: 'Grammar', description: 'Bản đồ lộ trình Ngữ pháp CEFR A1-C2, luyện tập 3 sao & Thi vượt cấp' },
       { name: 'AI', description: '8 tính năng AI đề xuất (consent, PII redaction, rate-limit & audit logs)' },
       { name: 'Settings', description: 'Cấu hình chính sách hệ thống động & Audit logs' },
     ],

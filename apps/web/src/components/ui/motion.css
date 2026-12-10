@@ -153,26 +153,24 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 66px;
-  height: 57px;
-  border-radius: 13px;
-  background: linear-gradient(145deg, #f2f6ff, #eaf0fc);
+  width: 38px;
+  height: 38px;
+  border-radius: 8px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
   flex-shrink: 0;
   overflow: visible;
-  color: #6381b6;
+  color: var(--text-secondary);
 }
 .activity-visual svg {
-  width: 66px;
-  height: 55px;
+  width: 18px;
+  height: 18px;
   overflow: visible;
 }
-.activity-visual.visual-listening {
-  background: linear-gradient(145deg, #f2faf5, #e5f2ec);
-  color: #609982;
-}
+.activity-visual.visual-listening,
 .activity-visual.visual-results {
-  background: linear-gradient(145deg, #f8f3fc, #eee7f5);
-  color: #9978b2;
+  background: var(--surface-elevated);
+  color: var(--text-secondary);
 }
 .desk-link:has(.activity-visual) {
   gap: 13px;
@@ -352,40 +350,38 @@
   opacity: 0.25;
 }
 [data-theme='dark'] .visual-satellite {
-  border-color: #3c526f;
-  background: #253b5b;
-  color: #a0bcea;
+  border-color: var(--border);
+  background: var(--surface-elevated);
+  color: var(--accent-text);
 }
 [data-theme='dark'] .satellite-chat {
-  background: #213e3c;
-  color: #99cbbb;
+  background: var(--surface-elevated);
+  color: var(--text-secondary);
 }
 [data-theme='dark'] .satellite-audio {
-  background: #473d30;
-  color: #d7b88a;
+  background: var(--surface-elevated);
+  color: var(--text-secondary);
 }
-[data-theme='dark'] .activity-visual {
-  background: #22334f;
-}
-[data-theme='dark'] .activity-visual.visual-listening {
-  background: #203a35;
-}
+[data-theme='dark'] .activity-visual,
+[data-theme='dark'] .activity-visual.visual-listening,
 [data-theme='dark'] .activity-visual.visual-results {
-  background: #352b43;
+  background: var(--surface-elevated);
+  border-color: var(--border);
+  color: var(--text-secondary);
 }
 [data-theme='dark'] .desk-journey .desk-journey-marker {
-  background: #23334d;
-  border-color: #3a4e6b;
-  color: #a3badc;
+  background: var(--surface-elevated);
+  border-color: var(--border);
+  color: var(--text-muted);
 }
 [data-theme='dark'] .desk-journey [aria-current='step'] .desk-journey-marker {
-  background: #2b426a;
-  border-color: #5b7cae;
-  color: #c1d4fa;
+  background: var(--primary-subtle);
+  border-color: var(--primary);
+  color: var(--accent-text);
 }
 [data-theme='dark'] .dashboard-editorial .workspace-empty-icon {
-  border-color: #344862;
-  background: #263851;
+  border-color: var(--border);
+  background: var(--surface-elevated);
 }
 @keyframes tutoring-float {
   0%,

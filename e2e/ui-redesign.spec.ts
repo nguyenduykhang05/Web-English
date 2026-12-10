@@ -48,14 +48,12 @@ test('a student can submit homework on a phone and review the persisted answers'
   await page.setViewportSize({ width: 390, height: 844 });
   await login(page, 'student');
   await page.goto('/student/homework');
-  const assignment = page
-    .locator('section.study-assignment')
-    .filter({
-      has: page.getByRole('heading', {
-        name: 'Demo Part 3 Contrast & Ending Consonant Drills',
-        exact: true,
-      }),
-    });
+  const assignment = page.locator('section.study-assignment').filter({
+    has: page.getByRole('heading', {
+      name: 'Demo Part 3 Contrast & Ending Consonant Drills',
+      exact: true,
+    }),
+  });
   await assignment.getByRole('button', { name: 'Làm bài', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('radio', { name: 'mitigate urban congestion' }).check();
@@ -168,7 +166,10 @@ test('student booking, calendar export and reschedule persist through the curren
   await page.goto('/student/booking');
   await expect(page.getByRole('heading', { name: 'Lịch học', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Đặt lịch', exact: true }).click();
-  await page.getByRole('button', { name: /^\d{2}:\d{2} – \d{2}:\d{2} / }).last().click();
+  await page
+    .getByRole('button', { name: /^\d{2}:\d{2} – \d{2}:\d{2} / })
+    .last()
+    .click();
   const booking = page.waitForResponse(
     (response) =>
       response.url().endsWith('/api/v1/sessions') && response.request().method() === 'POST',
@@ -251,11 +252,11 @@ test('admin overview loads recorded statistics and opens the actual schedule', a
   page.on('pageerror', (error) => errors.push(error.message));
   await login(page, 'admin');
   await expect(
-    page.getByRole('heading', { name: 'Tổng quan quản trị', exact: true }),
+    page.getByRole('heading', { name: 'Tổng quan điều hành', exact: true }),
   ).toBeVisible();
-  await expect(page.locator('.desk-facts .workspace-metric')).toHaveCount(4);
+  await expect(page.locator('.admin-metrics > div')).toHaveCount(4);
   await expect(
-    page.getByRole('heading', { name: 'Chất lượng cần theo dõi', exact: true }),
+    page.getByRole('heading', { name: 'Theo dõi chất lượng', exact: true }),
   ).toBeVisible();
   for (const width of [390, 768, 1440]) {
     await page.setViewportSize({ width, height: 900 });
@@ -263,7 +264,7 @@ test('admin overview loads recorded statistics and opens the actual schedule', a
       true,
     );
   }
-  await page.getByRole('link', { name: 'Mở lịch học', exact: true }).click();
+  await page.getByRole('link', { name: 'Xem lịch toàn trung tâm →', exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/schedule$/);
   await expect(page.locator('main h1')).toHaveCount(1);
   expect(errors).toEqual([]);

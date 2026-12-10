@@ -39,6 +39,12 @@ function Assignments() {
   const vi = lang === 'vi';
   const [params, setParams] = useSearchParams();
   const sent = params.get('list') === 'sent';
+  const setList = (nextList: 'todo' | 'sent') => {
+    const next = new URLSearchParams(params);
+    if (nextList === 'sent') next.set('list', 'sent');
+    else next.delete('list');
+    setParams(next, { replace: true });
+  };
   const [items, setItems] = useState<ApiHomeworkDto[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [active, setActive] = useState<ApiHomeworkDto | null>(null);
@@ -77,7 +83,7 @@ function Assignments() {
     }
     setItems(current => current?.map(item => item.id === res.data.id ? res.data : item) ?? null);
     setActive(null);
-    setParams({ list: 'sent' }, { replace: true });
+    setList('sent');
     pushToast({ tone: 'success', title: vi ? 'Đã gửi bài cho thầy cô' : 'Homework sent', description: active.title });
   };
 
@@ -90,10 +96,10 @@ function Assignments() {
     <div className="study-flow school-practice">
       <PracticeHeading activity="homework" />
       <div className="study-segment" role="group" aria-label={vi ? 'Danh sách bài tập' : 'Assignment list'}>
-        <button type="button" aria-pressed={!sent} onClick={() => setParams({}, { replace: true })}>
+        <button type="button" aria-pressed={!sent} onClick={() => setList('todo')}>
           {vi ? 'Cần làm' : 'To do'} {items && <span>{items.filter(needsWork).length}</span>}
         </button>
-        <button type="button" aria-pressed={sent} onClick={() => setParams({ list: 'sent' }, { replace: true })}>{vi ? 'Đã gửi' : 'Sent'}</button>
+        <button type="button" aria-pressed={sent} onClick={() => setList('sent')}>{vi ? 'Đã gửi' : 'Sent'}</button>
       </div>
       {loadFailed ? <ErrorNotice message={vi ? 'Chưa tải được bài tập của em.' : 'Your homework could not be loaded.'} onRetry={() => void loadHomework()} />
         : !visible ? <LoadingSkeleton rows={2} />

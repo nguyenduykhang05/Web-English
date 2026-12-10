@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from 'express';
 import { z } from 'zod';
 import {
+  BulkCreateVocabCardsSchema,
   CefrEnum,
   CreateCustomVocabCardSchema,
   ImportYoutubeMediaSchema,
@@ -13,6 +14,7 @@ import {
 } from '@webenglish/shared';
 import { AppError } from '../../../middleware/errorHandler.js';
 import {
+  bulkCreateCustomCards,
   createCustomCard,
   getDeckWithCards,
   getPracticeStatsForActor,
@@ -91,6 +93,21 @@ export async function createCustomCardController(req: Request, res: Response, ne
     if (!req.user) throw new AppError(401, 'UNAUTHORIZED', 'Unauthorized');
     const body = CreateCustomVocabCardSchema.parse(req.body);
     const data = await createCustomCard(req.user.id, body);
+    res.status(201).json({ data });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function bulkCreateCustomCardsController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    if (!req.user) throw new AppError(401, 'UNAUTHORIZED', 'Unauthorized');
+    const body = BulkCreateVocabCardsSchema.parse(req.body);
+    const data = await bulkCreateCustomCards(req.user.id, body);
     res.status(201).json({ data });
   } catch (err) {
     next(err);

@@ -798,53 +798,61 @@
   flex-shrink: 0;
 }
 [data-theme='dark'] .desk-rail {
-  background: #152033;
+  background: #14171c;
 }
 [data-theme='dark'] .dashboard-editorial .desk-link-icon,
 [data-theme='dark'] .desk-operating-note {
-  background: #223149;
-  color: #a5b9da;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
 }
 [data-theme='dark'] .desk-path-icon {
-  background: #223149;
-  border-color: #3a4c67;
+  background: var(--surface-elevated);
+  border-color: var(--border);
+  color: var(--text-secondary);
 }
 [data-theme='dark'] .desk-path-status {
-  background: #403929;
-  color: #e1cb97;
+  background: rgba(251, 191, 36, 0.10);
+  color: var(--warning);
 }
 [data-theme='dark'] .desk-target-level > strong {
-  background: #29384f;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
 }
 [data-theme='dark'] .dashboard-editorial .workspace-hero h2 {
   color: var(--text-primary);
 }
 [data-theme='dark'] .dashboard-editorial .workspace-eyebrow {
-  color: #9eb7e6;
+  color: var(--text-muted);
 }
 [data-theme='dark'] .dashboard-editorial .workspace-hero-button {
-  background: #5479d5;
+  background: var(--primary);
 }
 [data-theme='dark'] .dashboard-editorial .desk-journey [aria-current='step'] {
-  color: #a9c2fa;
+  color: var(--accent-text);
 }
 [data-theme='dark'] .dashboard-editorial .desk-journey-marker {
-  background: #1b2940;
+  background: var(--surface-elevated);
+  border-color: var(--border);
 }
 [data-theme='dark'] .desk-rail .learner-level-icon {
-  background: #293c5e;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  color: var(--accent-text);
 }
 [data-theme='dark'] .dashboard-editorial .workspace-empty-icon {
-  background: #263850;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
 }
 [data-theme='dark'] .dashboard-editorial .week-schedule-strip > button.is-today {
-  background: #263852;
+  background: var(--surface-elevated);
+  border-color: var(--border);
 }
 [data-theme='dark'] .dashboard-editorial .week-schedule-strip > button.is-today > strong {
-  color: #e2ebfb;
+  color: var(--text-primary);
 }
 [data-theme='dark'] .dashboard-editorial .week-schedule-strip > button.is-picked {
-  background: #3d5faf;
+  background: var(--primary);
 }
 [data-theme='dark']
   .dashboard-editorial

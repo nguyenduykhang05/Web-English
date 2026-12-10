@@ -6,6 +6,7 @@ import {
   CreateCourseSchema,
   GoalTypeEnum,
   UpdateCourseSchema,
+  UpdateCoursePackageSchema,
 } from '@webenglish/shared';
 import { AppError } from '../../../middleware/errorHandler.js';
 import {
@@ -14,12 +15,21 @@ import {
   createCoursePackage,
   listCourses,
   updateCourse,
+  updateCoursePackage,
 } from '../services/course.service.js';
 
 const ListCoursesQuerySchema = z.object({
   goalType: GoalTypeEnum.optional(),
   includeUnpublished: z.coerce.boolean().optional(),
 });
+
+export async function updatePackageController(req: Request, res: Response, next: NextFunction) {
+  try {
+    if (!req.user) throw new AppError(401, 'UNAUTHORIZED', 'Unauthorized');
+    const body = UpdateCoursePackageSchema.parse(req.body);
+    res.json({ data: await updateCoursePackage(req.params.id, body, { id: req.user.id, ip: req.ip }) });
+  } catch (error) { next(error); }
+}
 
 export async function listCoursesController(req: Request, res: Response, next: NextFunction) {
   try {

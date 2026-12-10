@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import {
   apiJson,
   type ApiCourseExamDto,
@@ -12,7 +12,24 @@ import { ErrorNotice, LoadingSkeleton } from '@/components/ui/States';
 import { WorkspaceHeading, WorkspaceEmpty } from '@/components/ui/Workspace';
 import { SkillRadar } from '@/components/ui/SkillRadar';
 import { CourseResultDetails } from '@/components/placement/CourseResultDetails';
-export default function ProgressPage() {
+
+const StudentHistoryPage = lazy(() => import('./StudentHistoryPage'));
+
+type ProgressTab = 'overview' | 'history';
+
+export default function ProgressPage({
+  defaultTab = 'overview',
+  inControlPanel = false,
+}: { defaultTab?: ProgressTab; inControlPanel?: boolean } = {}) {
+  const [params, setParams] = useSearchParams();
+  const rawTab = params.get('tab');
+  const tab: ProgressTab =
+    rawTab === 'history' || rawTab === 'overview' ? rawTab : defaultTab;
+
+  const setTab = (next: ProgressTab) => {
+    setParams({ tab: next }, { replace: true });
+  };
+
   const [progress, setProgress] = useState<ApiStudentProgressDto | null>(null);
   const [exams, setExams] = useState<ApiCourseExamDto[]>([]);
   const [sessions, setSessions] = useState<ApiSessionDto[]>([]);
@@ -35,28 +52,64 @@ export default function ProgressPage() {
     if (classes.ok) setSessions(classes.data.items);
   }, []);
   useEffect(() => {
+    if (tab !== 'overview') return;
     void load();
-  }, [load]);
+  }, [load, tab]);
   const measured = progress?.measuredSkills ?? [];
   const notes = sessions.flatMap((session) =>
     (session.quickNotes ?? []).map((note) => ({ ...note, sessionTitle: session.title })),
   );
+  if (inControlPanel && rawTab === 'history') {
+    return <Navigate to="/student/history" replace />;
+  }
   return (
     <div className="workspace-stack">
       <WorkspaceHeading
-        title="Kết quả học tập"
+        title={inControlPanel ? 'Năng lực & Đánh giá' : 'Tiến độ & Lịch sử'}
         visual="insight"
-        description="Theo dõi năng lực từ bài kiểm tra và đánh giá buổi học đã được ghi nhận."
+        description={
+          inControlPanel
+            ? 'Theo dõi hồ sơ 7 kỹ năng tiếng Anh, kết quả đánh giá sau buổi học và ghi chú từ vựng.'
+            : 'Theo dõi năng lực 7 kỹ năng, kết quả đánh giá và nhật ký làm bài trên lộ trình.'
+        }
         action={
           <Link className="workspace-button" to="/student/path?tab=assessment">
             Làm bài kiểm tra
           </Link>
         }
       />
-      {error && <ErrorNotice message={error} onRetry={() => void load()} />}
-      {!progress ? (
-        !error && <LoadingSkeleton rows={3} />
+
+      {!inControlPanel && (
+        <div className="ws-subtabs" role="tablist" aria-label="Phân mục Tiến độ & Lịch sử">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'overview'}
+            onClick={() => setTab('overview')}
+          >
+            Năng lực &amp; Đánh giá
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'history'}
+            onClick={() => setTab('history')}
+          >
+            Lịch sử làm bài
+          </button>
+        </div>
+      )}
+
+      {tab === 'history' ? (
+        <Suspense fallback={<LoadingSkeleton rows={3} />}>
+          <StudentHistoryPage embedded />
+        </Suspense>
       ) : (
+        <>
+          {error && <ErrorNotice message={error} onRetry={() => void load()} />}
+          {!progress ? (
+            !error && <LoadingSkeleton rows={3} />
+          ) : (
         <>
           <Panel className="workspace-panel">
             <div className="workspace-section-title">
@@ -166,6 +219,8 @@ export default function ProgressPage() {
           </WorkspaceEmpty>
         )}
       </Panel>
+        </>
+      )}
     </div>
   );
 }

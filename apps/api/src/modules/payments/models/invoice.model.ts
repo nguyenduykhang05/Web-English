@@ -12,6 +12,9 @@ export interface IInvoice extends Document {
   couponCode?: string;
   status: InvoiceStatus;
   paidAt?: Date;
+  refundAmountVnd?: number;
+  refundedAt?: Date;
+  refundReason?: string;
 }
 
 const invoiceSchema = new Schema<IInvoice>(
@@ -31,6 +34,9 @@ const invoiceSchema = new Schema<IInvoice>(
       index: true,
     },
     paidAt: { type: Date },
+    refundAmountVnd: { type: Number, min: 0 },
+    refundedAt: { type: Date },
+    refundReason: { type: String },
   },
   { timestamps: true },
 );

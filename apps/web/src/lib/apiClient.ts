@@ -17,6 +17,18 @@ export interface LiveInvoiceRecord extends InvoiceRecord {
   isLiveApi?: boolean;
   vietQrImageUrl?: string;
   checkoutUrl?: string;
+  paymentProof?: {
+    proofFileUrl?: string;
+    proofFileName?: string;
+    payerName?: string;
+    payerPhone?: string;
+    receiptEmail?: string;
+    needOfficialReceipt?: boolean;
+    receiptEntityName?: string;
+    taxOrIdNumber?: string;
+    proofSubmittedAt?: string;
+    transactionRef?: string;
+  };
 }
 
 export interface ApiPackageDto {
@@ -43,11 +55,16 @@ export interface ApiCourseDto {
   summary?: string;
   targetAudience?: string;
   goalType: GoalType;
+  targetCefrRange?: string[];
+  syllabusOutline?: string[];
   isPublished: boolean;
   packages: ApiPackageDto[];
 }
 
 export interface ApiTeacherDto {
+  email?: string;
+  reviewStatus?: 'pending' | 'approved' | 'rejected';
+  reviewRequired?: boolean;
   id: string;
   userId: string;
   fullName: string;
@@ -70,6 +87,12 @@ export interface ApiTeacherDto {
 }
 
 export interface ApiInvoiceDto {
+  refundAmountVnd?: number;
+  refundedAt?: string;
+  refundReason?: string;
+  studentName?: string;
+  studentEmail?: string;
+  createdAt?: string;
   id: string;
   invoiceCode: string;
   enrollmentId: string;
@@ -90,6 +113,7 @@ export interface ApiInvoiceDto {
     provider: string;
     status: string;
     amountVnd: number;
+    transactionRef?: string;
     paymentMeta?: {
       bankName?: string;
       accountNumber?: string;
@@ -97,6 +121,15 @@ export interface ApiInvoiceDto {
       transferNote?: string;
       vietQrImageUrl?: string;
       checkoutUrl?: string;
+      proofFileUrl?: string;
+      proofFileName?: string;
+      payerName?: string;
+      payerPhone?: string;
+      receiptEmail?: string;
+      needOfficialReceipt?: boolean;
+      receiptEntityName?: string;
+      taxOrIdNumber?: string;
+      proofSubmittedAt?: string;
     };
   };
 }
@@ -227,11 +260,37 @@ export async function refreshSessionAccessToken(): Promise<string | null> {
   return inFlightRefresh;
 }
 
+function isAccessTokenExpired(token: string, skewSeconds = 15): boolean {
+  const parts = token.split('.');
+  if (parts.length !== 3) return false;
+  try {
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const payload = JSON.parse(atob(base64)) as { exp?: number };
+    if (typeof payload.exp !== 'number') return false;
+    return payload.exp * 1000 <= Date.now() + skewSeconds * 1000;
+  } catch {
+    return false;
+  }
+}
+
+function notifyAuthSessionExpired(): void {
+  clearAuthSession();
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('auth-session-expired'));
+  }
+}
+
 async function ensureRoleSession(role: 'admin' | 'teacher' | 'student'): Promise<string | null> {
   const existing = getAccessToken();
-  if (existing && getStoredAuthUser()?.role === role) return existing;
+  if (existing && !isAccessTokenExpired(existing) && getStoredAuthUser()?.role === role) {
+    return existing;
+  }
   const refreshed = await refreshSessionAccessToken();
-  return refreshed && getStoredAuthUser()?.role === role ? refreshed : null;
+  if (refreshed && getStoredAuthUser()?.role === role) return refreshed;
+  if (!refreshed && existing && isAccessTokenExpired(existing)) {
+    notifyAuthSessionExpired();
+  }
+  return null;
 }
 export async function ensureAdminSession() { return ensureRoleSession('admin'); }
 export async function ensureTeacherSession() { return ensureRoleSession('teacher'); }
@@ -242,7 +301,7 @@ export async function ensureSessionAccessToken(
 ): Promise<string | null> {
   const existingToken = getAccessToken();
   const existingUser = getStoredAuthUser();
-  if (existingToken) {
+  if (existingToken && !isAccessTokenExpired(existingToken)) {
     if (!expectedRole || !existingUser?.role || existingUser.role === expectedRole) {
       return existingToken;
     }
@@ -254,6 +313,10 @@ export async function ensureSessionAccessToken(
     if (!expectedRole || !refreshedUser?.role || refreshedUser.role === expectedRole) {
       return refreshed;
     }
+  }
+
+  if (!refreshed && existingToken && isAccessTokenExpired(existingToken)) {
+    notifyAuthSessionExpired();
   }
 
   return null;
@@ -405,6 +468,8 @@ export async function apiJson<T>(
           headers,
           credentials: 'include',
         });
+      } else if (token) {
+        notifyAuthSessionExpired();
       }
     }
 
@@ -430,6 +495,8 @@ export function mapApiInvoiceToRecord(
   inv: ApiInvoiceDto,
   studentLabel = 'Học viên',
 ): LiveInvoiceRecord {
+  const meta = inv.payment?.paymentMeta;
+  const hasProof = Boolean(meta?.proofSubmittedAt);
   return {
     id: inv.id,
     code: inv.invoiceCode,
@@ -437,7 +504,12 @@ export function mapApiInvoiceToRecord(
     packageName: inv.packageName ?? `Gói đăng ký · ${inv.invoiceCode}`,
     sessionsCount: inv.sessionsCount ?? 0,
     amountVnd: inv.totalVnd,
-    status: inv.status === 'paid' ? 'paid' : 'awaiting_transfer',
+    status:
+      inv.status === 'paid'
+        ? 'paid'
+        : hasProof
+          ? 'pending_verification'
+          : 'awaiting_transfer',
     invoiceRawStatus: inv.status,
     enrollmentId: inv.enrollmentId,
     enrollmentStatus: inv.enrollmentStatus,
@@ -445,15 +517,29 @@ export function mapApiInvoiceToRecord(
     paymentHoldExpiresAt: inv.paymentHoldExpiresAt,
     createdAtLabel: inv.paidAt ? inv.paidAt.slice(0, 10) : inv.status === 'void' ? 'Đã huỷ' : 'Chờ đối soát',
     bankInfo: {
-      bankName: inv.payment?.paymentMeta?.bankName || 'Chưa cấu hình ngân hàng',
-      accountNumber: inv.payment?.paymentMeta?.accountNumber || '',
-      accountHolder: inv.payment?.paymentMeta?.accountHolder || '',
-      transferNote: inv.payment?.paymentMeta?.transferNote ?? inv.invoiceCode,
+      bankName: meta?.bankName || 'Chưa cấu hình ngân hàng',
+      accountNumber: meta?.accountNumber || '',
+      accountHolder: meta?.accountHolder || '',
+      transferNote: meta?.transferNote ?? inv.invoiceCode,
     },
     paymentId: inv.payment?.id,
     isLiveApi: true,
-    vietQrImageUrl: inv.payment?.paymentMeta?.vietQrImageUrl,
-    checkoutUrl: inv.payment?.paymentMeta?.checkoutUrl,
+    vietQrImageUrl: meta?.vietQrImageUrl,
+    checkoutUrl: meta?.checkoutUrl,
+    paymentProof: hasProof
+      ? {
+          proofFileUrl: meta?.proofFileUrl,
+          proofFileName: meta?.proofFileName,
+          payerName: meta?.payerName,
+          payerPhone: meta?.payerPhone,
+          receiptEmail: meta?.receiptEmail,
+          needOfficialReceipt: meta?.needOfficialReceipt,
+          receiptEntityName: meta?.receiptEntityName,
+          taxOrIdNumber: meta?.taxOrIdNumber,
+          proofSubmittedAt: meta?.proofSubmittedAt,
+          transactionRef: inv.payment?.transactionRef,
+        }
+      : undefined,
   };
 }
 
@@ -486,6 +572,12 @@ export interface ApiSlotDto {
   studentLocalLabel: string;
 }
 
+export type BookedSlotReason = 'teacher_booked' | 'booked_by_you' | 'student_conflict';
+
+export interface ApiBookedSlotDto extends ApiSlotDto {
+  reason: BookedSlotReason;
+}
+
 export interface ApiEnrollmentDto {
   id: string;
   studentId: string;
@@ -493,12 +585,16 @@ export interface ApiEnrollmentDto {
   teacherName?: string;
   courseId: string;
   courseTitle?: string;
+  courseTargetCefrRange?: string[];
   packageId: string;
   packageName?: string;
   status: string;
+  mentorshipStatus?: 'pending' | 'active' | 'ended';
   purchasedSessions: number;
   durationMinutes?: number;
   remainingSessions: number;
+  activatedAt?: string;
+  expiresAt?: string;
   paymentHoldExpiresAt?: string;
 }
 
@@ -590,6 +686,9 @@ export interface ApiQualityAlertDto {
 }
 
 export interface ApiPayrollDto {
+  notes?: string;
+  approvedAt?: string;
+  paidAt?: string;
   id: string;
   month: string;
   teacherId: string;
@@ -615,6 +714,12 @@ export interface ApiPayrollDto {
 export interface ApiStudentDashboardDto {
   remainingSessions: number;
   currentCefr: string | null;
+  goal?: {
+    goalType?: string;
+    targetScore?: string;
+    deadline?: string;
+    description?: string;
+  };
   measuredSkills?: string[];
   skillScores?: SkillRatings;
   upcomingSessions: {
@@ -691,13 +796,19 @@ export interface ApiAdminDashboardDto {
     activeTeachersCount: number;
     completedSessions30d: number;
     monthlyRevenueVnd: number;
+    monthlyReceivedVnd?: number;
+    monthlyRefundedVnd?: number;
     pendingInvoicesCount: number;
     openAlertsCount: number;
     pendingTeacherProfilesCount?: number;
     unassignedPlacementsCount?: number;
+    pendingPaymentProofCount?: number;
+    todaySessionsCount?: number;
   };
   weeklyThroughput: { week: string; sessions: number }[];
   alerts: ApiQualityAlertDto[];
+  todaySessions?: { id: string; title: string; startAt: string; endAt: string; status: string; studentName?: string; teacherName?: string }[];
+  capturedAt?: string;
 }
 
 export interface ApiMilestoneDto {
@@ -881,6 +992,8 @@ export async function downloadCourseResult(examId: string): Promise<boolean> {
 }
 
 export interface ApiAuditLogDto {
+  createdAt?: string;
+  actorName?: string;
   id: string;
   actorId?: string;
   action: string;
@@ -1042,6 +1155,7 @@ export interface ApiPracticeStatsDto {
   dailyGoalMinutes: number;
   totalCardsLearned: number;
   totalAttempts: number;
+  dueVocabCount?: number;
   heatmap30Days: { dateIso: string; count: number; minutes: number }[];
 }
 

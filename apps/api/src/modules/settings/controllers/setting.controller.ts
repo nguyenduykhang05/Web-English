@@ -6,6 +6,7 @@ import {
   listAllSettings,
   listAuditLogs,
   upsertSetting,
+  upsertSettingsBatch,
 } from '../services/setting.service.js';
 
 const AuditLogQuerySchema = z.object({
@@ -15,6 +16,14 @@ const AuditLogQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
 });
+
+export async function putSettingsBatchController(req: Request, res: Response, next: NextFunction) {
+  try {
+    if (!req.user) throw new AppError(401, 'UNAUTHORIZED', 'Unauthorized');
+    const body = z.object({ updates: z.array(UpsertSettingBodySchema).min(1).max(30).refine(items => new Set(items.map(item => item.key)).size === items.length, 'Không được lặp khóa cài đặt.') }).parse(req.body);
+    res.json({ data: await upsertSettingsBatch(body.updates, { id: req.user.id, ip: req.ip }) });
+  } catch (error) { next(error); }
+}
 
 export async function getSettingsController(
   _req: Request,

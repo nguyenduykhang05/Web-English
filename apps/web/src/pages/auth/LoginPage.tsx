@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { setAccessToken, setStoredAuthUser } from '@/lib/apiClient';
 import { useUIStore } from '@/stores/useUIStore';
 import { learningDestinationAfterLogin } from '@/lib/learningDestinations';
+import { DEV_TEST_ACCOUNTS, SHOW_DEV_TEST_ACCOUNTS } from '@/lib/devTestAccounts';
 import { ErrorNotice } from '@/components/ui/States';
 import { BrandMark } from '@/layout/PublicLayout';
 
@@ -134,6 +135,12 @@ export default function LoginPage() {
     await executeLogin(email, password);
   };
 
+  const handleQuickLogin = (acc: (typeof DEV_TEST_ACCOUNTS)[number]) => {
+    setEmail(acc.email);
+    setPassword(acc.password);
+    void executeLogin(acc.email, acc.password, acc.role);
+  };
+
 return (
     <div className="school-login">
       <BrandMark />
@@ -212,6 +219,48 @@ return (
               : t('auth.loginBtn')}
         </button>
       </form>
+
+      {SHOW_DEV_TEST_ACCOUNTS && (
+        <section
+          className="dev-quick-login"
+          aria-label={vi ? 'Đăng nhập nhanh tài khoản test' : 'Quick test account login'}
+        >
+          <div className="dev-quick-login-header">
+            <span>{vi ? 'Tài khoản test nhanh' : 'Quick test accounts'}</span>
+            <small>{vi ? 'Nhấn để đăng nhập ngay' : 'Click to sign in'}</small>
+          </div>
+          <div className="dev-quick-login-list">
+            {DEV_TEST_ACCOUNTS.map((acc) => {
+              const isBusy = loading && activeQuickRole === acc.role;
+              return (
+                <button
+                  key={acc.role}
+                  type="button"
+                  className="dev-quick-login-row"
+                  disabled={loading}
+                  onClick={() => handleQuickLogin(acc)}
+                >
+                  <span className="dev-quick-login-info">
+                    <strong>{vi ? acc.label : acc.labelEn}</strong>
+                    <code>
+                      {acc.email} · {acc.password}
+                    </code>
+                  </span>
+                  <span className="dev-quick-login-action">
+                    {isBusy
+                      ? vi
+                        ? 'Đang vào…'
+                        : 'Signing in…'
+                      : vi
+                        ? 'Đăng nhập →'
+                        : 'Sign in →'}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       <p className="login-register">
         {vi ? 'Chưa có tài khoản?' : 'New here?'}{' '}

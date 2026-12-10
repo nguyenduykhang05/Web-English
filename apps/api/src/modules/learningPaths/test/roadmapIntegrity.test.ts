@@ -12,7 +12,6 @@ import { Session } from '../../sessions/models/session.model.js';
 import { SessionReport } from '../../reports/models/sessionReport.model.js';
 import { ProgressSnapshot } from '../../reports/models/progressSnapshot.model.js';
 import { LearningPath } from '../models/learningPath.model.js';
-import { PathRevision } from '../models/pathRevision.model.js';
 import { LevelAttempt } from '../models/levelAttempt.model.js';
 import { applyStudentSkillUpdate } from '../../reports/services/skillMastery.helper.js';
 import { proposePathRecalculation } from '../services/pathRevision.service.js';

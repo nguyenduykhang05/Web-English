@@ -5,6 +5,7 @@ import type {
   CreateEnrollmentInput,
   FreezeEnrollmentInput,
   RefundInvoiceInput,
+  SubmitPaymentProofInput,
   UserRole,
 } from '@webenglish/shared';
 import { withTransaction } from '../../../config/db.js';
@@ -15,6 +16,7 @@ import { Course } from '../../courses/models/course.model.js';
 import { CoursePackage } from '../../courses/models/coursePackage.model.js';
 import { evaluateCouponDiscount } from '../../courses/services/course.service.js';
 import { appendLedgerEntry, getEnrollmentBalance } from '../../ledger/services/ledger.service.js';
+import { autoScheduleEnrollmentInSession } from './autoSchedule.service.js';
 import { Invoice, type IInvoice } from '../../payments/models/invoice.model.js';
 import { Payment, type IPayment } from '../../payments/models/payment.model.js';
 import { getPaymentProvider, verifyVnpaySignature } from '../../payments/payment.provider.js';
@@ -23,6 +25,7 @@ import { getBookingPolicies } from '../../settings/services/policy.service.js';
 import { StudentProfile } from '../../students/models/studentProfile.model.js';
 import { TeacherProfile } from '../../teachers/models/teacherProfile.model.js';
 import { User } from '../../users/models/user.model.js';
+import { Session } from '../../sessions/models/session.model.js';
 import { Enrollment, type IEnrollment } from '../models/enrollment.model.js';
 import { getTeacherOccupancyMap, releaseExpiredEnrollmentHolds } from './exclusivity.helper.js';
 
@@ -158,6 +161,9 @@ export async function createEnrollmentWithInvoice(
           validityDays: pkg.validityDays,
           paymentHoldExpiresAt: holdUntil,
           notes: input.notes,
+          autoSchedule: Boolean(input.autoSchedule),
+          autoScheduleSessionsPerWeek: input.sessionsPerWeek,
+          autoSchedulePreferredPeriod: input.preferredPeriod ?? 'any',
         },
       ],
       opts,
@@ -366,6 +372,17 @@ async function finalizeConfirmedPaymentInSession(params: {
     session ? { session } : undefined,
   );
 
+  if (enrollment.autoSchedule && enrollment.teacherId) {
+    await autoScheduleEnrollmentInSession({
+      enrollment,
+      sessionsPerWeek: enrollment.autoScheduleSessionsPerWeek ?? 2,
+      preferredPeriod: enrollment.autoSchedulePreferredPeriod ?? 'any',
+      actorId: params.confirmedBy ?? String(enrollment.studentId),
+      ip: params.ip,
+      dbSession: session,
+    });
+  }
+
   return getEnrollmentBalance(String(enrollment._id), session);
 }
 
@@ -379,7 +396,7 @@ export async function confirmManualPayment(
     if (!payment) {
       throw new AppError(404, 'NOT_FOUND', 'Payment not found');
     }
-    if (payment.status === 'confirmed') {
+    if (payment.status !== 'pending') {
       throw new AppError(409, 'ALREADY_CONFIRMED', 'Payment is already confirmed');
     }
 
@@ -387,6 +404,15 @@ export async function confirmManualPayment(
     const enrollment = await Enrollment.findById(payment.enrollmentId).session(session);
     if (!invoice || !enrollment) {
       throw new AppError(404, 'NOT_FOUND', 'Related invoice or enrollment missing');
+    }
+    if (payment.provider === 'vnpay_sandbox') {
+      throw new AppError(409, 'PROVIDER_CONFIRMATION_REQUIRED', 'Giao dịch cổng thanh toán cần được xác thực qua nhà cung cấp.');
+    }
+    if (input.paidAmountVnd !== undefined && input.paidAmountVnd !== invoice.totalVnd) {
+      throw new AppError(400, 'PAYMENT_AMOUNT_MISMATCH', 'Số tiền thực nhận phải khớp số tiền trên hóa đơn. Chưa kích hoạt gói học.');
+    }
+    if (input.transactionRef && await Payment.exists({ _id: { $ne: payment._id }, provider: payment.provider, transactionRef: input.transactionRef }).session(session)) {
+      throw new AppError(409, 'TRANSACTION_ALREADY_USED', 'Mã giao dịch này đã được dùng cho hóa đơn khác.');
     }
 
     const balance = await finalizeConfirmedPaymentInSession({
@@ -414,6 +440,77 @@ export async function confirmManualPayment(
 
   emitToAll('teachers:availability-updated', { teacherId: result.teacherId });
   return result;
+}
+
+export async function submitInvoicePaymentProof(
+  invoiceId: string,
+  input: SubmitPaymentProofInput,
+  actor: { id: string; role: UserRole; ip?: string },
+) {
+  const invoice = await Invoice.findById(invoiceId);
+  if (!invoice) {
+    throw new AppError(404, 'NOT_FOUND', 'Invoice not found');
+  }
+  if (actor.role === 'teacher') {
+    throw new AppError(403, 'FORBIDDEN', 'Teachers cannot submit payment proofs');
+  }
+  if (actor.role === 'student' && String(invoice.studentId) !== actor.id) {
+    throw new AppError(403, 'FORBIDDEN', 'Access denied to submit payment proof for another student');
+  }
+  if (invoice.status !== 'unpaid') {
+    throw new AppError(409, 'INVALID_STATE', 'Hóa đơn này không còn ở trạng thái chờ thanh toán');
+  }
+
+  const payment = await Payment.findOne({ invoiceId: invoice._id, status: 'pending' });
+  if (!payment) {
+    throw new AppError(404, 'NOT_FOUND', 'Pending payment record not found for invoice');
+  }
+
+  const proofSubmittedAt = new Date().toISOString();
+  payment.paymentMeta = {
+    ...(payment.paymentMeta ?? {}),
+    payerName: input.payerName,
+    payerPhone: input.payerPhone,
+    receiptEmail: input.receiptEmail,
+    proofFileUrl: input.proofFileUrl,
+    proofFileName: input.proofFileName,
+    needOfficialReceipt: Boolean(input.needOfficialReceipt),
+    receiptEntityName: input.receiptEntityName,
+    taxOrIdNumber: input.taxOrIdNumber,
+    proofSubmittedAt,
+  };
+  if (input.transactionRef) {
+    payment.transactionRef = input.transactionRef;
+  }
+  if (input.notes) {
+    payment.notes = input.notes;
+  }
+  await payment.save();
+
+  await AuditLog.create({
+    actorId: actor.id,
+    action: 'payment.proof_submitted',
+    entity: 'Invoice',
+    entityId: String(invoice._id),
+    after: {
+      invoiceCode: invoice.invoiceCode,
+      payerName: input.payerName,
+      payerPhone: input.payerPhone,
+      receiptEmail: input.receiptEmail,
+      hasProofFile: Boolean(input.proofFileUrl),
+      needOfficialReceipt: Boolean(input.needOfficialReceipt),
+      proofSubmittedAt,
+    },
+    ip: actor.ip,
+  });
+
+  return {
+    invoiceId: String(invoice._id),
+    invoiceCode: invoice.invoiceCode,
+    paymentId: String(payment._id),
+    proofSubmittedAt,
+    paymentMeta: payment.paymentMeta,
+  };
 }
 
 export async function handleVnpayIpn(rawParams: Record<string, unknown>, ip?: string) {
@@ -488,33 +585,38 @@ export async function listEnrollmentsForActor(actor: { id: string; role: UserRol
 
   const [teachers, courses, packages] = await Promise.all([
     teacherIds.length > 0 ? User.find({ _id: { $in: teacherIds } }).select('fullName').lean() : Promise.resolve([]),
-    courseIds.length > 0 ? Course.find({ _id: { $in: courseIds } }).select('title').lean() : Promise.resolve([]),
+    courseIds.length > 0 ? Course.find({ _id: { $in: courseIds } }).select('title targetCefrRange').lean() : Promise.resolve([]),
     packageIds.length > 0
       ? CoursePackage.find({ _id: { $in: packageIds } }).select('name').lean()
       : Promise.resolve([]),
   ]);
   const teacherMap = new Map(teachers.map((t) => [String(t._id), t.fullName]));
-  const courseMap = new Map(courses.map((c) => [String(c._id), c.title]));
+  const courseMap = new Map(courses.map((c) => [String(c._id), c]));
   const packageMap = new Map(packages.map((p) => [String(p._id), p.name]));
 
   return Promise.all(
-    list.map(async (e) => ({
-      id: String(e._id),
-      studentId: String(e.studentId),
-      teacherId: e.teacherId ? String(e.teacherId) : undefined,
-      teacherName: e.teacherId ? teacherMap.get(String(e.teacherId)) : undefined,
-      courseId: String(e.courseId),
-      courseTitle: courseMap.get(String(e.courseId)),
-      packageId: String(e.packageId),
-      packageName: packageMap.get(String(e.packageId)),
-      status: e.status,
-      purchasedSessions: e.purchasedSessions,
-      durationMinutes: e.durationMinutes,
-      remainingSessions: await getEnrollmentBalance(String(e._id)),
-      activatedAt: e.activatedAt,
-      expiresAt: e.expiresAt,
-      paymentHoldExpiresAt: e.paymentHoldExpiresAt,
-    })),
+    list.map(async (e) => {
+      const course = courseMap.get(String(e.courseId));
+      return {
+        id: String(e._id),
+        studentId: String(e.studentId),
+        teacherId: e.teacherId ? String(e.teacherId) : undefined,
+        teacherName: e.teacherId ? teacherMap.get(String(e.teacherId)) : undefined,
+        courseId: String(e.courseId),
+        courseTitle: course?.title,
+        courseTargetCefrRange: course?.targetCefrRange,
+        packageId: String(e.packageId),
+        packageName: packageMap.get(String(e.packageId)),
+        status: e.status,
+        mentorshipStatus: e.mentorshipStatus,
+        purchasedSessions: e.purchasedSessions,
+        durationMinutes: e.durationMinutes,
+        remainingSessions: await getEnrollmentBalance(String(e._id)),
+        activatedAt: e.activatedAt,
+        expiresAt: e.expiresAt,
+        paymentHoldExpiresAt: e.paymentHoldExpiresAt,
+      };
+    }),
   );
 }
 
@@ -537,7 +639,7 @@ export async function listInvoicesAndPayments(actor: { id: string; role: UserRol
   const [enrollments, packages] = await Promise.all([
     enrollmentIds.length > 0
       ? Enrollment.find({ _id: { $in: enrollmentIds } })
-          .select('teacherId status paymentHoldExpiresAt')
+          .select('teacherId status paymentHoldExpiresAt purchasedSessions')
           .lean()
       : Promise.resolve([]),
     packageIds.length > 0
@@ -559,6 +661,8 @@ export async function listInvoicesAndPayments(actor: { id: string; role: UserRol
   const enrollmentMap = new Map(enrollments.map((e) => [String(e._id), e]));
   const packageMap = new Map(packages.map((p) => [String(p._id), p]));
   const teacherMap = new Map(teachers.map((t) => [String(t._id), t.fullName]));
+  const students = await User.find({ _id: { $in: invoices.map((invoice) => invoice.studentId) } }).select('fullName email').lean();
+  const studentMap = new Map(students.map((student) => [String(student._id), student]));
 
   return invoices.map((inv) => {
     const p = paymentMap.get(String(inv._id));
@@ -570,10 +674,13 @@ export async function listInvoicesAndPayments(actor: { id: string; role: UserRol
       invoiceCode: inv.invoiceCode,
       enrollmentId: String(inv.enrollmentId),
       studentId: String(inv.studentId),
+      studentName: studentMap.get(String(inv.studentId))?.fullName,
+      studentEmail: studentMap.get(String(inv.studentId))?.email,
+      createdAt: (inv as typeof inv & { createdAt?: Date }).createdAt,
       teacherId,
       teacherName: teacherId ? teacherMap.get(teacherId) : undefined,
       packageName: pkg?.name,
-      sessionsCount: pkg?.sessionsCount,
+      sessionsCount: enr?.purchasedSessions ?? pkg?.sessionsCount,
       enrollmentStatus: enr?.status,
       paymentHoldExpiresAt: enr?.paymentHoldExpiresAt,
       subtotalVnd: inv.subtotalVnd,
@@ -581,18 +688,39 @@ export async function listInvoicesAndPayments(actor: { id: string; role: UserRol
       totalVnd: inv.totalVnd,
       status: inv.status,
       paidAt: inv.paidAt,
+      refundAmountVnd: inv.refundAmountVnd,
+      refundedAt: inv.refundedAt,
+      refundReason: inv.refundReason,
       payment: p
         ? {
             id: String(p._id),
             provider: p.provider,
             status: p.status,
             amountVnd: p.amountVnd,
+            transactionRef: p.transactionRef,
             paymentMeta: p.paymentMeta,
             confirmedAt: p.confirmedAt,
           }
         : undefined,
     };
   });
+}
+
+export async function previewInvoiceRefund(invoiceId: string, session: ClientSession | null = null) {
+  const invoice = await Invoice.findById(invoiceId).session(session).lean();
+  if (!invoice) throw new AppError(404, 'NOT_FOUND', 'Không tìm thấy hóa đơn.');
+  const enrollment = await Enrollment.findById(invoice.enrollmentId).session(session).lean();
+  if (!enrollment) throw new AppError(404, 'NOT_FOUND', 'Không tìm thấy gói đăng ký.');
+  const [balance, activeSessions] = await Promise.all([
+    getEnrollmentBalance(String(enrollment._id), session),
+    Session.countDocuments({ enrollmentId: enrollment._id, isActive: true }).session(session),
+  ]);
+  const unusedSessions = Math.max(0, Math.min(enrollment.purchasedSessions, balance));
+  const suggestedRefundVnd = enrollment.purchasedSessions > 0 ? Math.floor(invoice.totalVnd * unusedSessions / enrollment.purchasedSessions) : 0;
+  return { invoiceId, invoiceCode: invoice.invoiceCode, invoiceStatus: invoice.status, totalVnd: invoice.totalVnd,
+    purchasedSessions: enrollment.purchasedSessions, remainingSessions: balance, activeSessions, suggestedRefundVnd,
+    canRefund: invoice.status === 'paid' && activeSessions === 0,
+    blocker: invoice.status !== 'paid' ? 'Chỉ hóa đơn đã thanh toán mới được hoàn tiền.' : activeSessions ? 'Cần hủy hoặc kết thúc các buổi còn hiệu lực của gói trước khi hoàn tiền.' : null };
 }
 
 export async function refundInvoiceOrEnrollment(
@@ -612,7 +740,11 @@ export async function refundInvoiceOrEnrollment(
       throw new AppError(409, 'INVALID_STATE', 'Only paid invoices can be refunded');
     }
 
-    const refundAmountVnd = input.refundAmountVnd ?? invoice.totalVnd;
+    // Serialize with booking and package changes before calculating refundable credits.
+    await Enrollment.updateOne({ _id: invoice.enrollmentId }, { $inc: { bookingLockSeq: 1 } }, { session: session ?? undefined });
+    const preview = await previewInvoiceRefund(invoiceId, session);
+    if (preview.activeSessions > 0) throw new AppError(409, 'ACTIVE_LESSONS_EXIST', preview.blocker!);
+    const refundAmountVnd = input.refundAmountVnd ?? preview.suggestedRefundVnd;
     if (refundAmountVnd > invoice.totalVnd) {
       throw new AppError(400, 'VALIDATION_ERROR', 'Refund amount cannot exceed invoice total');
     }
@@ -644,6 +776,9 @@ export async function refundInvoiceOrEnrollment(
     }
 
     invoice.status = 'refunded';
+    invoice.refundAmountVnd = refundAmountVnd;
+    invoice.refundedAt = new Date();
+    invoice.refundReason = input.reason;
     await invoice.save({ session: session ?? undefined });
 
     if (payment) {

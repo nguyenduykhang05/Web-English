@@ -106,8 +106,7 @@ try {
       subject: actors[role].id,
       expiresIn: '15m',
     });
-    const operation = request(app)
-      [method]('/api/v1' + route)
+    const operation = request(app)[method]('/api/v1' + route)
       .set('Authorization', 'Bearer ' + token);
     const response = await (body ? operation.send(body) : operation);
     const message = method.toUpperCase() + ' ' + route + ': ' + JSON.stringify(response.body);

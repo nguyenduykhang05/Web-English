@@ -3,6 +3,7 @@ import type { StoredAuthUser } from './apiClient';
 export const learningDestinations = {
   words: '/student/vocab',
   listen: '/student/lab',
+  grammar: '/student/grammar',
   homework: '/student/homework',
   schedule: '/student/booking',
 } as const;

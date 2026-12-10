@@ -115,7 +115,7 @@ export async function runSeed(uri = env.MONGODB_URI) {
   await TeacherProfile.findOneAndUpdate(
     { userId: teacherUser._id },
     {
-      $set: { maxStudents: 1 },
+      $set: { maxStudents: 20 },
       $setOnInsert: {
         userId: teacherUser._id,
         bio: 'IELTS 8.5 & CELTA certified 1-on-1 coach specializing in pronunciation & fluency.',
@@ -634,7 +634,7 @@ export async function runSeed(uri = env.MONGODB_URI) {
   await TeacherProfile.findOneAndUpdate(
     { userId: teacher2User._id },
     {
-      $set: { maxStudents: 1 },
+      $set: { maxStudents: 20 },
       $setOnInsert: {
         userId: teacher2User._id,
         bio: 'New York based Executive & Interview 1-1 Coach (TESOL, Ex-Management Consultant).',
@@ -670,7 +670,7 @@ export async function runSeed(uri = env.MONGODB_URI) {
   await TeacherProfile.findOneAndUpdate(
     { userId: teacher3User._id },
     {
-      $set: { maxStudents: 1 },
+      $set: { maxStudents: 20 },
       $setOnInsert: {
         userId: teacher3User._id,
         bio: 'TESOL certified bilingual coach specializing in IPA Pronunciation, Everyday Speaking & IELTS.',

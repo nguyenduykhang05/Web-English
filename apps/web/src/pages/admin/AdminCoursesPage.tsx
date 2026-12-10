@@ -1,478 +1,557 @@
-import { SectionBanner } from '@/components/ui/SectionBanner';
-import { useEffect, useState, type FormEvent } from 'react';
-import { BookOpen, GraduationCap, PackagePlus } from 'lucide-react';
-import { Link } from 'react-router-dom';
-import { apiJson, ensureAdminSession, type ApiCourseDto } from '@/lib/apiClient';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { Plus, RefreshCw } from 'lucide-react';
+import { apiJson, type ApiCourseDto, type ApiPackageDto } from '@/lib/apiClient';
 import { formatVND } from '@/lib/utils';
 import { useUIStore } from '@/stores/useUIStore';
-import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
 import { CreateCourseDialog } from '@/components/ui/CreateCourseDialog';
-import { ErrorNotice } from '@/components/ui/States';
-import { Panel } from '@/components/ui/Panel';
+import { ErrorNotice, LoadingSkeleton } from '@/components/ui/States';
+import {
+  AdminPage,
+  AdminSection,
+  AdminTabs,
+  AdminSearch,
+  AdminMetrics,
+  AdminEmpty,
+  AdminCourseIdentity,
+  GOAL_NAMES,
+} from '@/components/admin/AdminWorkspace';
 
-interface AdminPkgDisplay {
-  id: string;
-  code?: string;
-  name: string;
-  subtitle: string;
-  sessionsCount: number;
-  validityDays: number;
-  priceVnd: number;
-  courseTitle?: string;
-}
+type PackageRow = ApiPackageDto & {
+  courseId: string;
+  courseTitle: string;
+  coursePublished: boolean;
+};
+const blankPackage = {
+  courseId: '',
+  code: '',
+  name: '',
+  sessionsCount: 12,
+  durationMinutes: 60,
+  validityDays: 90,
+  priceVnd: '',
+  isActive: true,
+};
 
 export default function AdminCoursesPage() {
-  const { lang, pushToast } = useUIStore();
   const [courses, setCourses] = useState<ApiCourseDto[]>([]);
-  const [packagesList, setPackagesList] = useState<AdminPkgDisplay[]>([]);
-  const [loadError, setLoadError] = useState('');
-
-  // Create package modal
-  const [createPkgOpen, setCreatePkgOpen] = useState(false);
-  const [createCourseOpen, setCreateCourseOpen] = useState(false);
-  const [pkgCourseId, setPkgCourseId] = useState('');
-  const [pkgCode, setPkgCode] = useState('');
-  const [pkgName, setPkgName] = useState('');
-  const [pkgSessions, setPkgSessions] = useState(20);
-  const [pkgDuration, setPkgDuration] = useState(60);
-  const [pkgValidity, setPkgValidity] = useState(90);
-  const [pkgPrice, setPkgPrice] = useState(6000000);
-  const [submittingPkg, setSubmittingPkg] = useState(false);
-
-  const loadCoursesAndPackages = async () => {
-    await ensureAdminSession();
-    const coursesRes = await apiJson<ApiCourseDto[]>('/api/v1/courses?includeUnpublished=true');
-    setLoadError(coursesRes.ok ? '' : coursesRes.message);
-    if (coursesRes.ok) {
-      setCourses(coursesRes.data);
-      if (!pkgCourseId && coursesRes.data[0]) {
-        setPkgCourseId(coursesRes.data[0].id ?? coursesRes.data[0]._id ?? '');
-      }
-      const mappedPkgs = coursesRes.data.flatMap((c) =>
-        c.packages.map((p) => ({
-          id: p.id ?? p._id ?? p.code,
-          code: p.code,
-          name: p.name,
-          subtitle: p.subtitle ?? c.title,
-          sessionsCount: p.sessionsCount,
-          validityDays: p.validityDays,
-          priceVnd: p.priceVnd,
-          courseTitle: c.title,
-        })),
-      );
-      {
-        setPackagesList(mappedPkgs);
-      }
-    }
-  };
-
-  useEffect(() => {
-    void loadCoursesAndPackages();
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [params, setParams] = useSearchParams();
+  const tab = params.get('tab') === 'packages' ? 'packages' : 'courses';
+  const [query, setQuery] = useState('');
+  const [createOpen, setCreateOpen] = useState(false);
+  const [editingCourse, setEditingCourse] = useState<ApiCourseDto | null>(null);
+  const [courseTitle, setCourseTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [published, setPublished] = useState(false);
+  const [pkgOpen, setPkgOpen] = useState(false);
+  const [editingPackage, setEditingPackage] = useState<PackageRow | null>(null);
+  const [pkg, setPkg] = useState(blankPackage);
+  const [busy, setBusy] = useState(false);
+  const [formError, setFormError] = useState('');
+  const pushToast = useUIStore((state) => state.pushToast);
+  const load = useCallback(async () => {
+    setLoading(true);
+    const result = await apiJson<ApiCourseDto[]>('/api/v1/courses?includeUnpublished=true');
+    if (result.ok) {
+      setCourses(result.data);
+      setError('');
+    } else setError(result.message);
+    setLoading(false);
   }, []);
-
-  const handleCreatePackage = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!pkgCode.trim() || !pkgName.trim() || !pkgCourseId) return;
-
-    setSubmittingPkg(true);
-    const res = await apiJson<unknown>('/api/v1/courses/packages', {
-      method: 'POST',
-      body: JSON.stringify({
-        courseId: pkgCourseId,
-        code: pkgCode.trim().toUpperCase(),
-        name: pkgName.trim(),
-        sessionsCount: Number(pkgSessions),
-        durationMinutes: pkgDuration,
-        validityDays: Number(pkgValidity),
-        priceVnd: Number(pkgPrice),
-        features: [],
-        isActive: true,
-      }),
-    });
-    setSubmittingPkg(false);
-
-    if (res.ok) {
+  useEffect(() => {
+    void load();
+  }, [load]);
+  const packages = useMemo(
+    () =>
+      courses.flatMap((course) =>
+        course.packages.map((item) => ({
+          ...item,
+          courseId: course.id || course._id || '',
+          courseTitle: course.title,
+          coursePublished: course.isPublished,
+        })),
+      ),
+    [courses],
+  );
+  const filteredCourses = courses.filter((course) =>
+    [course.title, GOAL_NAMES[course.goalType]].some((value) =>
+      value?.toLocaleLowerCase('vi').includes(query.trim().toLocaleLowerCase('vi')),
+    ),
+  );
+  const filteredPackages = packages.filter((item) =>
+    [item.name, item.code, item.courseTitle].some((value) =>
+      value?.toLocaleLowerCase('vi').includes(query.trim().toLocaleLowerCase('vi')),
+    ),
+  );
+  const openPackage = (item?: PackageRow, courseId?: string) => {
+    setEditingPackage(item || null);
+    setPkg(
+      item
+        ? {
+            courseId: item.courseId,
+            code: item.code,
+            name: item.name,
+            sessionsCount: item.sessionsCount,
+            durationMinutes: item.durationMinutes,
+            validityDays: item.validityDays,
+            priceVnd: String(item.priceVnd),
+            isActive: item.isActive,
+          }
+        : { ...blankPackage, courseId: courseId || courses[0]?.id || courses[0]?._id || '' },
+    );
+    setFormError('');
+    setPkgOpen(true);
+  };
+  const savePackage = async () => {
+    if (busy) return;
+    setBusy(true);
+    setFormError('');
+    const result = await apiJson(
+      '/api/v1/courses/packages' +
+        (editingPackage ? '/' + (editingPackage.id || editingPackage._id) : ''),
+      {
+        method: editingPackage ? 'PATCH' : 'POST',
+        body: JSON.stringify({ ...pkg, priceVnd: Number(pkg.priceVnd) }),
+      },
+    );
+    setBusy(false);
+    if (result.ok) {
+      setPkgOpen(false);
       pushToast({
         tone: 'success',
-        title: lang === 'vi' ? 'Đã tạo gói học thành công' : 'Package created successfully',
+        title: editingPackage ? 'Đã cập nhật gói học' : 'Đã thêm gói học',
       });
-      setCreatePkgOpen(false);
-      setPkgCode('');
-      setPkgName('');
-      await loadCoursesAndPackages();
-    } else {
-      pushToast({
-        tone: 'danger',
-        title: lang === 'vi' ? 'Không thể tạo gói học' : 'Failed to create package',
-        description: res.message,
-      });
-    }
+      await load();
+    } else setFormError(result.message);
   };
-
+  const saveCourse = async () => {
+    if (!editingCourse || busy) return;
+    if (published && !editingCourse.packages.some((item) => item.isActive)) {
+      setFormError('Thêm ít nhất một gói đang mở bán trước khi mở đăng ký khóa học.');
+      return;
+    }
+    setBusy(true);
+    setFormError('');
+    const result = await apiJson('/api/v1/courses/' + (editingCourse.id || editingCourse._id), {
+      method: 'PATCH',
+      body: JSON.stringify({
+        title: courseTitle.trim(),
+        description: description.trim(),
+        isPublished: published,
+      }),
+    });
+    setBusy(false);
+    if (result.ok) {
+      setEditingCourse(null);
+      pushToast({ tone: 'success', title: 'Đã cập nhật khóa học' });
+      await load();
+    } else setFormError(result.message);
+  };
   return (
-    <div className="space-y-6">
-      {loadError && (
-        <ErrorNotice message={loadError} onRetry={() => void loadCoursesAndPackages()} />
-      )}
-      {/* Header */}
-      <SectionBanner kind="study">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold text-ink flex items-center gap-2.5">
-              <BookOpen className="h-6 w-6 text-accent" />
-              <span>
-                {lang === 'vi' ? 'Quản lý khoá học & Gói học' : 'Courses & Packages Management'}
-              </span>
-            </h1>
-            <p className="text-sm text-ink-secondary mt-1">
-              {lang === 'vi'
-                ? 'Quản lý danh mục khoá học 1-1, thiết lập các gói số buổi, thời hạn và biểu phí học tập.'
-                : 'Manage 1-on-1 course catalog, package configurations, validity periods and pricing tiers.'}
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            <Button variant="secondary" size="sm" onClick={() => setCreateCourseOpen(true)}>
-              Tạo khóa học
-            </Button>
-            <Link to="/admin/teachers">
-              <Button variant="secondary" size="sm" className="gap-1.5">
-                <GraduationCap className="h-3.5 w-3.5" />
-                <span>{lang === 'vi' ? 'Quản lý giáo viên' : 'Manage Teachers'}</span>
-              </Button>
-            </Link>
-
-            <Button
-              variant="primary"
-              size="sm"
-              disabled={!courses.length}
-              onClick={() => setCreatePkgOpen(true)}
-              className="gap-1.5"
-            >
-              <PackagePlus className="h-3.5 w-3.5" />
-              <span>{lang === 'vi' ? 'Tạo gói học mới' : 'New Package'}</span>
-            </Button>
-          </div>
+    <AdminPage
+      title="Khóa học & gói học"
+      description="Quản lý nội dung đào tạo, thời lượng và học phí trước khi mở đăng ký."
+      actions={
+        <>
+          <Button variant="secondary" disabled={loading} onClick={() => void load()}>
+            <RefreshCw size={15} />
+            Cập nhật
+          </Button>
+          <Button variant="secondary" onClick={() => setCreateOpen(true)}>
+            Tạo khóa học
+          </Button>
+          <Button disabled={!courses.length} onClick={() => openPackage()}>
+            <Plus size={15} />
+            Thêm gói học
+          </Button>
+        </>
+      }
+    >
+      <AdminMetrics
+        items={[
+          {
+            label: 'Khóa đang mở đăng ký',
+            value: loading ? null : courses.filter((course) => course.isPublished).length,
+          },
+          {
+            label: 'Gói đang mở bán',
+            value: loading
+              ? null
+              : packages.filter((item) => item.isActive && item.coursePublished).length,
+          },
+          {
+            label: 'Khóa học bản nháp',
+            value: loading ? null : courses.filter((course) => !course.isPublished).length,
+          },
+        ]}
+      />
+      {error && <ErrorNotice message={error} onRetry={() => void load()} />}
+      <AdminSection>
+        <AdminTabs
+          value={tab}
+          onChange={(value) => {
+            setParams({ tab: value });
+            setQuery('');
+          }}
+          items={[
+            { value: 'courses', label: 'Chương trình đào tạo', count: courses.length },
+            { value: 'packages', label: 'Gói học & biểu phí', count: packages.length },
+          ]}
+        />
+        <div className="admin-toolbar">
+          <AdminSearch
+            value={query}
+            onChange={setQuery}
+            label="Tìm khóa hoặc gói học"
+            placeholder={
+              tab === 'courses'
+                ? 'Tên khóa học hoặc mục tiêu đào tạo…'
+                : 'Tên gói, mã gói hoặc khóa học…'
+            }
+          />
         </div>
-      </SectionBanner>
-
-      {/* KPI Cards */}
-      <div className="professional-metrics metrics-3 grid grid-cols-2 sm:grid-cols-3 gap-3.5">
-        <Panel className="p-4">
-          <div className="text-xs font-semibold text-ink-secondary">
-            {lang === 'vi' ? 'Khoá học đang hoạt động' : 'Active Courses'}
+        {loading ? (
+          <div className="admin-body">
+            <LoadingSkeleton rows={4} />
           </div>
-          <div className="text-2xl font-extrabold text-ink mt-1.5">
-            {courses.filter((course) => course.isPublished).length}
-          </div>
-          <div className="text-[11px] text-ink-muted mt-1">
-            {lang === 'vi' ? 'Chương trình đào tạo 1-1' : '1-on-1 curriculums'}
-          </div>
-        </Panel>
-
-        <Panel className="p-4">
-          <div className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-            {lang === 'vi' ? 'Gói học đang mở bán' : 'Published Packages'}
-          </div>
-          <div className="text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 mt-1.5">
-            {packagesList.length}
-          </div>
-          <div className="text-[11px] text-ink-muted mt-1">
-            {lang === 'vi' ? 'Các mức 10, 20, 30, 45 buổi' : 'Session packages'}
-          </div>
-        </Panel>
-
-        <Panel className="p-4">
-          <div className="text-xs font-semibold text-purple-600 dark:text-purple-400">
-            {lang === 'vi' ? 'Thời hạn tối đa' : 'Max Package Validity'}
-          </div>
-          <div className="text-2xl font-extrabold text-purple-600 dark:text-purple-400 mt-1.5">
-            {packagesList.length
-              ? Math.max(...packagesList.map((pkg) => pkg.validityDays)) +
-                (lang === 'vi' ? ' ngày' : ' days')
-              : 'Chưa có gói học'}
-          </div>
-          <div className="text-[11px] text-ink-muted mt-1">
-            {lang === 'vi' ? 'Bảo lưu tối đa 30 ngày' : 'Max 30d freeze'}
-          </div>
-        </Panel>
-      </div>
-
-      {/* Course Catalog */}
-      <Panel className="space-y-4">
-        <div className="flex items-center justify-between border-b border-hairline pb-3">
-          <div>
-            <h2 className="text-base font-bold text-ink">
-              {lang === 'vi' ? 'Danh mục các chương trình đào tạo' : 'Course Catalog'}
-            </h2>
-            <p className="text-xs text-ink-muted mt-0.5">
-              {lang === 'vi'
-                ? 'Các khoá học nền tảng định hướng theo mục tiêu và lộ trình 7 kỹ năng CEFR.'
-                : 'Target-oriented courses built around CEFR 7-skills rubric.'}
-            </p>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-          {!courses.length && (
-            <div className="workspace-empty">
-              <h3>Chưa có khóa học</h3>
-              <p>Tạo khóa học trước, sau đó thêm gói số buổi và học phí.</p>
-              <Button onClick={() => setCreateCourseOpen(true)}>Tạo khóa học đầu tiên</Button>
+        ) : tab === 'courses' ? (
+          !filteredCourses.length ? (
+            <AdminEmpty
+              title="Chưa có khóa học phù hợp"
+              description="Tạo chương trình đào tạo, thêm gói học rồi mở đăng ký."
+            />
+          ) : (
+            <div className="admin-table-scroll">
+              <table className="admin-table">
+                <thead>
+                  <tr>
+                    <th>Chương trình</th>
+                    <th>Mục tiêu</th>
+                    <th>Gói học</th>
+                    <th>Trạng thái</th>
+                    <th className="admin-row-actions">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredCourses.map((course) => (
+                    <tr key={course.id || course._id}>
+                      <td>
+                        <AdminCourseIdentity
+                          title={course.title}
+                          description={course.description}
+                        />
+                      </td>
+                      <td>
+                        {GOAL_NAMES[course.goalType] || course.goalType}
+                        <small>{course.targetCefrRange?.join(' – ')}</small>
+                      </td>
+                      <td>
+                        {course.packages.length} gói
+                        <small>
+                          {course.packages.filter((item) => item.isActive).length} gói đang bật
+                        </small>
+                      </td>
+                      <td>
+                        <Badge tone={course.isPublished ? 'completed' : 'neutral'}>
+                          {course.isPublished ? 'Đang mở đăng ký' : 'Bản nháp'}
+                        </Badge>
+                      </td>
+                      <td className="admin-row-actions">
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => {
+                            setEditingCourse(course);
+                            setCourseTitle(course.title);
+                            setDescription(course.description);
+                            setPublished(course.isPublished);
+                            setFormError('');
+                          }}
+                        >
+                          Chỉnh sửa
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => openPackage(undefined, course.id || course._id)}
+                        >
+                          Thêm gói
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
-          )}
-          {courses.map((c) => (
-            <div
-              key={c.id}
-              className="p-4 rounded-xl border border-hairline bg-subtle/50 hover:bg-subtle/80 transition-all flex flex-col justify-between"
-            >
-              <div>
-                <div className="flex items-center justify-between gap-2 mb-1.5">
-                  <span className="font-bold text-ink text-sm">{c.title}</span>
-                  <Badge tone={c.isPublished ? 'confirmed' : 'neutral'}>
-                    {c.isPublished ? 'Đang mở' : 'Bản nháp'}
-                  </Badge>
-                </div>
-                <p className="text-xs text-ink-secondary line-clamp-2">
-                  {c.description || c.summary}
-                </p>
-              </div>
-
-              <div className="mt-3 pt-3 border-t border-hairline/60 flex items-center justify-between text-xs text-ink-muted">
-                <span className="font-mono">{c.packages?.length ?? 0} gói học đi kèm</span>
-                <span className="font-semibold text-accent">{c.targetAudience}</span>
-              </div>
-              <div className="mt-4 flex flex-wrap gap-2">
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => {
-                    setPkgCourseId(c.id ?? c._id ?? '');
-                    setCreatePkgOpen(true);
-                  }}
-                >
-                  Thêm gói học
-                </Button>
-                <Button
-                  size="sm"
-                  disabled={!c.isPublished && !c.packages.some((item) => item.isActive)}
-                  title={!c.packages.length ? 'Thêm gói học trước khi mở đăng ký' : undefined}
-                  onClick={async () => {
-                    const response = await apiJson(`/api/v1/courses/${c.id ?? c._id}`, {
-                      method: 'PATCH',
-                      body: JSON.stringify({ isPublished: !c.isPublished }),
-                    });
-                    if (response.ok) {
-                      await loadCoursesAndPackages();
-                      pushToast({
-                        tone: 'success',
-                        title: c.isPublished ? 'Đã ngừng nhận đăng ký' : 'Đã mở đăng ký khóa học',
-                      });
-                    } else
-                      pushToast({
-                        tone: 'danger',
-                        title: 'Chưa cập nhật được khóa học',
-                        description: response.message,
-                      });
-                  }}
-                >
-                  {c.isPublished ? 'Ngừng nhận đăng ký' : 'Mở đăng ký'}
-                </Button>
-              </div>
-            </div>
-          ))}
-        </div>
-      </Panel>
-
-      {/* Packages Table */}
-      <Panel className="space-y-3">
-        <div className="flex items-center justify-between border-b border-hairline pb-3">
-          <div>
-            <h2 className="text-base font-bold text-ink">
-              {lang === 'vi' ? 'Bảng giá & Gói học buổi' : 'Packages & Pricing'}
-            </h2>
-            <p className="text-xs text-ink-muted mt-0.5">
-              {lang === 'vi'
-                ? 'Số buổi của gói sẽ được cộng cho học viên sau khi học phí được xác nhận.'
-                : 'Ledger credited upon payment verification.'}
-            </p>
+          )
+        ) : !filteredPackages.length ? (
+          <AdminEmpty title="Chưa có gói học phù hợp" />
+        ) : (
+          <div className="admin-table-scroll">
+            <table className="admin-table">
+              <thead>
+                <tr>
+                  <th>Gói học / Chương trình</th>
+                  <th>Quyền lợi buổi học</th>
+                  <th>Học phí</th>
+                  <th>Trạng thái</th>
+                  <th className="admin-row-actions">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredPackages.map((item) => (
+                  <tr key={item.id || item._id}>
+                    <td>
+                      <AdminCourseIdentity
+                        title={item.name}
+                        description={item.courseTitle + ' · ' + item.code}
+                      />
+                    </td>
+                    <td>
+                      {item.sessionsCount} buổi × {item.durationMinutes} phút
+                      <small>Hạn dùng {item.validityDays} ngày</small>
+                    </td>
+                    <td className="admin-number">
+                      {formatVND(item.priceVnd)}
+                      <small>
+                        {formatVND(Math.round(item.priceVnd / item.sessionsCount))}/buổi
+                      </small>
+                    </td>
+                    <td>
+                      <Badge tone={item.isActive && item.coursePublished ? 'completed' : 'neutral'}>
+                        {!item.isActive
+                          ? 'Ngừng bán'
+                          : !item.coursePublished
+                            ? 'Chờ mở khóa học'
+                            : 'Đang mở bán'}
+                      </Badge>
+                    </td>
+                    <td className="admin-row-actions">
+                      <Button size="sm" variant="secondary" onClick={() => openPackage(item)}>
+                        Thiết lập gói
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
-        </div>
-
-        <div className="divide-y divide-hairline">
-          {packagesList.map((pkg) => (
-            <div key={pkg.id} className="py-3 flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <div className="flex items-center gap-2">
-                  <p className="text-sm font-bold text-ink">{pkg.name}</p>
-                  {pkg.code && (
-                    <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-subtle text-ink-muted border border-hairline">
-                      {pkg.code}
-                    </span>
-                  )}
-                </div>
-                <p className="text-xs text-ink-secondary mt-0.5">{pkg.subtitle}</p>
-              </div>
-
-              <div className="flex items-center gap-3">
-                <Badge tone="neutral" className="font-mono">
-                  {pkg.sessionsCount} buổi · {pkg.validityDays} ngày
-                </Badge>
-                <span className="font-mono text-base font-extrabold text-accent tabular-nums">
-                  {formatVND(pkg.priceVnd)}
-                </span>
-              </div>
-            </div>
-          ))}
-        </div>
-      </Panel>
-
+        )}
+      </AdminSection>
       <CreateCourseDialog
-        open={createCourseOpen}
-        onClose={() => setCreateCourseOpen(false)}
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
         onCreated={() => {
-          setCreateCourseOpen(false);
-          void loadCoursesAndPackages();
+          setCreateOpen(false);
+          void load();
         }}
       />
-      {/* Create Package Modal */}
       <Modal
-        open={createPkgOpen}
-        onClose={() => setCreatePkgOpen(false)}
-        title={lang === 'vi' ? 'Tạo gói học 1-1 mới' : 'Create New Course Package'}
-        subtitle={
-          lang === 'vi'
-            ? 'Thiết lập mã gói, số buổi học và giá bán mở bán trên cổng đăng ký.'
-            : 'Configure package code, session count and pricing.'
-        }
+        open={Boolean(editingCourse)}
+        onClose={() => {
+          if (!busy) setEditingCourse(null);
+        }}
+        title="Chỉnh sửa khóa học"
       >
-        <form onSubmit={handleCreatePackage} className="space-y-4">
-          <div>
-            <label className="block text-xs font-semibold text-ink mb-1">
-              {lang === 'vi' ? 'Chọn khoá học trực thuộc' : 'Parent Course'}
-            </label>
+        <form
+          className="admin-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void saveCourse();
+          }}
+        >
+          <label>
+            Tên khóa học
+            <input
+              required
+              minLength={2}
+              maxLength={160}
+              value={courseTitle}
+              onChange={(e) => setCourseTitle(e.target.value)}
+            />
+          </label>
+          <label>
+            Nội dung & đầu ra
+            <textarea
+              required
+              minLength={10}
+              maxLength={5000}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+            />
+          </label>
+          <label>
+            Trạng thái đăng ký
             <select
-              value={pkgCourseId}
-              onChange={(e) => setPkgCourseId(e.target.value)}
-              className="w-full h-10 px-3 rounded-[var(--radius-md)] bg-surface border border-hairline text-sm text-ink focus:border-accent"
+              value={published ? 'published' : 'draft'}
+              onChange={(e) => setPublished(e.target.value === 'published')}
             >
-              {courses.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.title}
-                </option>
-              ))}
+              <option value="draft">Bản nháp / Tạm dừng nhận đăng ký mới</option>
+              <option value="published">Mở đăng ký</option>
             </select>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-ink mb-1">
-                {lang === 'vi' ? 'Mã gói (In hoa)' : 'Package Code'}
-              </label>
-              <input
-                type="text"
-                required
-                value={pkgCode}
-                onChange={(e) => setPkgCode(e.target.value.toUpperCase())}
-                placeholder="VD: VIP-20"
-                className="w-full h-10 px-3 rounded-[var(--radius-md)] bg-surface border border-hairline text-sm font-mono text-ink focus:border-accent"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-ink mb-1">
-                {lang === 'vi' ? 'Tên gói học' : 'Package Name'}
-              </label>
-              <input
-                type="text"
-                required
-                value={pkgName}
-                onChange={(e) => setPkgName(e.target.value)}
-                placeholder="VD: Gói Bứt Phá 20 Buổi"
-                className="w-full h-10 px-3 rounded-[var(--radius-md)] bg-surface border border-hairline text-sm text-ink focus:border-accent"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-3 gap-3">
-            <label className="block text-xs font-semibold text-ink">
-              Thời lượng mỗi buổi
-              <select
-                value={pkgDuration}
-                onChange={(e) => setPkgDuration(Number(e.target.value))}
-                className="w-full h-10 px-3 rounded-[var(--radius-md)] bg-surface border border-hairline text-sm"
-              >
-                {[25, 45, 60, 90, 120].map((duration) => (
-                  <option key={duration} value={duration}>
-                    {duration} phút
-                  </option>
-                ))}
-              </select>
-            </label>
-            <div>
-              <label className="block text-xs font-semibold text-ink mb-1">
-                {lang === 'vi' ? 'Số buổi học' : 'Sessions'}
-              </label>
-              <input
-                type="number"
-                min="1"
-                max="200"
-                required
-                value={pkgSessions}
-                onChange={(e) => setPkgSessions(Number(e.target.value))}
-                className="w-full h-10 px-3 rounded-[var(--radius-md)] bg-surface border border-hairline text-sm text-ink focus:border-accent"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-ink mb-1">
-                {lang === 'vi' ? 'Thời hạn (ngày)' : 'Validity (Days)'}
-              </label>
-              <input
-                type="number"
-                min="7"
-                max="730"
-                required
-                value={pkgValidity}
-                onChange={(e) => setPkgValidity(Number(e.target.value))}
-                className="w-full h-10 px-3 rounded-[var(--radius-md)] bg-surface border border-hairline text-sm text-ink focus:border-accent"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-ink mb-1">
-                {lang === 'vi' ? 'Giá bán (VND)' : 'Price (VND)'}
-              </label>
-              <input
-                type="number"
-                step="50000"
-                min="0"
-                required
-                value={pkgPrice}
-                onChange={(e) => setPkgPrice(Number(e.target.value))}
-                className="w-full h-10 px-3 rounded-[var(--radius-md)] bg-surface border border-hairline text-sm text-ink focus:border-accent"
-              />
-            </div>
-          </div>
-
-          <p className="text-xs text-ink-muted">
-            {lang === 'vi'
-              ? `Biểu phí: ${formatVND(pkgPrice)} (${formatVND(Math.round(pkgPrice / (pkgSessions || 1)))}/buổi)`
-              : `Calculated rate: ${formatVND(pkgPrice)}`}
-          </p>
-
-          <div className="flex justify-end gap-2 pt-2">
-            <Button variant="secondary" size="sm" onClick={() => setCreatePkgOpen(false)}>
-              {lang === 'vi' ? 'Huỷ' : 'Cancel'}
+            <small>Thay đổi trạng thái không hủy các gói học viên đã mua.</small>
+          </label>
+          {formError && (
+            <p className="admin-error" role="alert">
+              {formError}
+            </p>
+          )}
+          <div className="admin-dialog-actions">
+            <Button variant="secondary" disabled={busy} onClick={() => setEditingCourse(null)}>
+              Hủy
             </Button>
-            <Button type="submit" variant="primary" size="sm" disabled={submittingPkg}>
-              {submittingPkg ? '...' : lang === 'vi' ? 'Tạo gói học' : 'Create Package'}
+            <Button type="submit" disabled={busy}>
+              {busy ? 'Đang lưu…' : 'Lưu khóa học'}
             </Button>
           </div>
         </form>
       </Modal>
-    </div>
+      <Modal
+        open={pkgOpen}
+        onClose={() => {
+          if (!busy) setPkgOpen(false);
+        }}
+        title={editingPackage ? 'Thiết lập gói học' : 'Thêm gói học'}
+        maxWidthClass="max-w-2xl"
+      >
+        <form
+          className="admin-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void savePackage();
+          }}
+        >
+          <label>
+            Chương trình đào tạo
+            <select
+              required
+              disabled={Boolean(editingPackage)}
+              value={pkg.courseId}
+              onChange={(e) => setPkg({ ...pkg, courseId: e.target.value })}
+            >
+              <option value="">Chọn khóa học</option>
+              {courses.map((course) => (
+                <option key={course.id || course._id} value={course.id || course._id}>
+                  {course.title}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="admin-form-grid">
+            <label>
+              Mã gói
+              <input
+                required
+                minLength={2}
+                maxLength={60}
+                value={pkg.code}
+                onChange={(e) => setPkg({ ...pkg, code: e.target.value.toUpperCase() })}
+              />
+            </label>
+            <label>
+              Tên gói
+              <input
+                required
+                minLength={2}
+                maxLength={160}
+                value={pkg.name}
+                onChange={(e) => setPkg({ ...pkg, name: e.target.value })}
+              />
+            </label>
+            <label>
+              Số buổi
+              <input
+                required
+                type="number"
+                min={1}
+                max={200}
+                step={1}
+                value={pkg.sessionsCount}
+                onChange={(e) => setPkg({ ...pkg, sessionsCount: Number(e.target.value) })}
+              />
+            </label>
+            <label>
+              Thời lượng một buổi
+              <select
+                value={pkg.durationMinutes}
+                onChange={(e) => setPkg({ ...pkg, durationMinutes: Number(e.target.value) })}
+              >
+                {[
+                  ...new Set([
+                    60,
+                    90,
+                    120,
+                    ...(editingPackage ? [editingPackage.durationMinutes] : []),
+                  ]),
+                ]
+                  .sort((a, b) => a - b)
+                  .map((value) => (
+                    <option value={value} key={value}>
+                      {value} phút
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <label>
+              Hạn dùng (ngày)
+              <input
+                required
+                type="number"
+                min={7}
+                max={730}
+                value={pkg.validityDays}
+                onChange={(e) => setPkg({ ...pkg, validityDays: Number(e.target.value) })}
+              />
+            </label>
+            <label>
+              Học phí trọn gói (đ)
+              <input
+                required
+                type="number"
+                min={0}
+                max={200000000}
+                step={1000}
+                value={pkg.priceVnd}
+                onChange={(e) => setPkg({ ...pkg, priceVnd: e.target.value })}
+              />
+            </label>
+          </div>
+          <label>
+            Trạng thái gói
+            <select
+              value={pkg.isActive ? 'active' : 'inactive'}
+              onChange={(e) => setPkg({ ...pkg, isActive: e.target.value === 'active' })}
+            >
+              <option value="active">Bật gói cho đăng ký mới</option>
+              <option value="inactive">Ngừng bán gói</option>
+            </select>
+          </label>
+          {editingPackage && (
+            <p className="admin-note">
+              Thiết lập mới áp dụng cho đăng ký sau này. Số buổi, thời lượng và học phí của gói đã
+              mua không bị thay đổi.
+            </p>
+          )}
+          {formError && (
+            <p className="admin-error" role="alert">
+              {formError}
+            </p>
+          )}
+          <div className="admin-dialog-actions">
+            <Button variant="secondary" disabled={busy} onClick={() => setPkgOpen(false)}>
+              Hủy
+            </Button>
+            <Button type="submit" disabled={busy}>
+              {busy ? 'Đang lưu…' : editingPackage ? 'Lưu gói học' : 'Tạo gói học'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+    </AdminPage>
   );
 }

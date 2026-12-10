@@ -73,14 +73,16 @@ test('teacher application moves from pending to history and mobile panels fit th
     await expect(teacher.getByText('Hồ sơ đang chờ duyệt (1)', { exact: true })).toBeVisible();
     await login(admin, 'admin');
     await admin.goto('/admin/teachers');
-    const panel = admin
-      .locator('.continuity-panel')
-      .filter({
-        has: admin.getByRole('heading', { name: 'Duyệt hồ sơ chuyên môn giáo viên', exact: true }),
-      });
-    await panel.getByRole('button', { name: 'Phê duyệt', exact: true }).click();
-    await expect(panel.getByText('Hồ sơ đang chờ duyệt (0)', { exact: true })).toBeVisible();
-    await expect(panel.getByText(/Coach Claire Nguyen · Đã phê duyệt/)).toBeVisible();
+    await admin.getByRole('button', { name: 'Xem hồ sơ & xét duyệt', exact: true }).click();
+    await admin
+      .getByRole('dialog')
+      .getByRole('button', { name: 'Xác nhận quyết định', exact: true })
+      .click();
+    await expect(
+      admin.getByRole('button', { name: 'Xem hồ sơ & xét duyệt', exact: true }),
+    ).toHaveCount(0);
+    await admin.locator('summary').filter({ hasText: 'Lịch sử hồ sơ đã xử lý' }).click();
+    await expect(admin.getByText('Đã phê duyệt', { exact: true })).toBeVisible();
     await teacher.reload();
     expect(
       await teacher.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 2),
@@ -233,11 +235,9 @@ test('student proposes the first lesson and teacher approval updates both schedu
     ).toBe(200);
     await student.goto('/student/booking');
     await student.getByRole('button', { name: 'Học dài hạn', exact: true }).click();
-    const studentPanel = student
-      .locator('.continuity-panel')
-      .filter({
-        has: student.getByRole('heading', { name: 'Đồng hành theo lộ trình', exact: true }),
-      });
+    const studentPanel = student.locator('.continuity-panel').filter({
+      has: student.getByRole('heading', { name: 'Đồng hành theo lộ trình', exact: true }),
+    });
     await studentPanel
       .getByLabel('Xem lịch từ ngày', { exact: true })
       .fill(new Date(Date.now() + 86400000).toISOString().slice(0, 10));
@@ -250,11 +250,9 @@ test('student proposes the first lesson and teacher approval updates both schedu
     const before = await student.request.get('/api/v1/sessions', { headers: studentHeaders });
     expect((await before.json()).data.items).toHaveLength(0);
     await teacher.goto('/teacher/students?tab=requests');
-    const teacherPanel = teacher
-      .locator('.continuity-panel')
-      .filter({
-        has: teacher.getByRole('heading', { name: 'Đồng hành theo lộ trình', exact: true }),
-      });
+    const teacherPanel = teacher.locator('.continuity-panel').filter({
+      has: teacher.getByRole('heading', { name: 'Đồng hành theo lộ trình', exact: true }),
+    });
     await teacherPanel.getByRole('button', { name: 'Chấp nhận và tạo lịch', exact: true }).click();
     await expect(teacherPanel.getByText('Yêu cầu chờ xác nhận (0)', { exact: true })).toBeVisible();
     const established = (

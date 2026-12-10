@@ -216,3 +216,121 @@ export function splitHighlightedWord(
     suffix: word.slice(idx + cleanPattern.length),
   };
 }
+
+export function buildYouGlishUrl(term: string, accent: 'us' | 'uk' = 'us'): string {
+  const cleaned = term.trim().replace(/\s+/g, ' ');
+  return `https://youglish.com/pronounce/${encodeURIComponent(cleaned)}/english/${accent}`;
+}
+
+function escapeRegExp(raw: string): string {
+  return raw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export function maskTermInExample(exampleEn: string, term: string): string {
+  const cleanTerm = term.trim();
+  if (!exampleEn || !cleanTerm) return exampleEn;
+
+  const exactRegex = new RegExp(`\\b${escapeRegExp(cleanTerm)}\\b`, 'gi');
+  if (exactRegex.test(exampleEn)) {
+    return exampleEn.replace(exactRegex, '________');
+  }
+
+  const words = cleanTerm.split(/\s+/).filter((w) => w.length >= 4);
+  if (words.length > 0) {
+    const stem = words[0].slice(0, Math.max(4, words[0].length - 2));
+    const stemRegex = new RegExp(`\\b${escapeRegExp(stem)}[a-zA-Z]*\\b`, 'gi');
+    if (stemRegex.test(exampleEn)) {
+      return exampleEn.replace(stemRegex, '________');
+    }
+  }
+
+  return exampleEn;
+}
+
+export function isRecallExactMatch(expected: string, typed: string): boolean {
+  const normalize = (value: string) =>
+    value
+      .trim()
+      .toLowerCase()
+      .replace(/[’‘]/g, "'")
+      .replace(/\s+/g, ' ');
+  const a = normalize(expected);
+  const b = normalize(typed);
+  return a.length > 0 && a === b;
+}
+
+export interface ParsedBulkVocabCard {
+  term: string;
+  meaningVi: string;
+  exampleEn?: string;
+  ipa?: string;
+}
+
+export function parseBulkVocabLines(rawText: string): {
+  cards: ParsedBulkVocabCard[];
+  skippedLines: number;
+} {
+  const lines = rawText.split(/\r?\n/);
+  const cards: ParsedBulkVocabCard[] = [];
+  const seen = new Set<string>();
+  let skippedLines = 0;
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) continue;
+
+    let parts: string[];
+    if (line.includes('|')) {
+      parts = line.split('|').map((p) => p.trim());
+    } else if (line.includes('\t')) {
+      parts = line.split('\t').map((p) => p.trim());
+    } else if (line.includes(' - ')) {
+      parts = line.split(/\s+-\s+/).map((p) => p.trim());
+    } else {
+      skippedLines += 1;
+      continue;
+    }
+
+    const [col0 = '', col1 = '', col2 = '', col3 = ''] = parts;
+    if (
+      /^(term|word|từ|tu|từ vựng)$/i.test(col0) &&
+      /^(meaning|meaningvi|nghĩa|nghia)$/i.test(col1)
+    ) {
+      continue;
+    }
+
+    if (!col0 || !col1 || col0.length > 160 || col1.length > 400) {
+      skippedLines += 1;
+      continue;
+    }
+
+    const key = col0.toLowerCase();
+    if (seen.has(key)) {
+      skippedLines += 1;
+      continue;
+    }
+    seen.add(key);
+
+    let exampleEn: string | undefined;
+    let ipa: string | undefined;
+    if (col2) {
+      if (!col3 && /^\/.+\/$/.test(col2)) {
+        ipa = col2.slice(0, 120);
+      } else {
+        exampleEn = col2.slice(0, 500);
+      }
+    }
+    if (col3) {
+      ipa = col3.slice(0, 120);
+    }
+
+    cards.push({
+      term: col0,
+      meaningVi: col1,
+      ...(exampleEn ? { exampleEn } : {}),
+      ...(ipa ? { ipa } : {}),
+    });
+  }
+
+  return { cards, skippedLines };
+}

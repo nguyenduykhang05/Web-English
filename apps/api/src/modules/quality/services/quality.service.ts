@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { withTransaction } from '../../../config/db.js';
 import type { AdvanceAlertInput, AlertStatus } from '@webenglish/shared';
 import { AppError } from '../../../middleware/errorHandler.js';
 import { SessionReport } from '../../reports/models/sessionReport.model.js';
@@ -48,11 +49,13 @@ export async function listQualityAlerts(query: {
   status?: AlertStatus;
   page?: number;
   limit?: number;
+  activeOnly?: boolean;
 }) {
   const page = Math.max(1, Number(query.page ?? 1));
   const limit = Math.min(100, Math.max(1, Number(query.limit ?? 30)));
   const filter: Record<string, unknown> = {};
   if (query.status) filter.status = query.status;
+  else if (query.activeOnly) filter.status = { $in: ['open', 'ack'] };
 
   const [items, total, openCount] = await Promise.all([
     QualityAlert.find(filter)
@@ -88,7 +91,8 @@ export async function advanceQualityAlert(
   input: AdvanceAlertInput,
   actor: { id: string; ip?: string },
 ) {
-  const doc = await QualityAlert.findById(alertId);
+  return withTransaction(async session => {
+  const doc = await QualityAlert.findById(alertId).session(session);
   if (!doc) {
     throw new AppError(404, 'NOT_FOUND', 'Quality alert not found');
   }
@@ -107,9 +111,9 @@ export async function advanceQualityAlert(
   if (input.resolutionNote) {
     doc.resolutionNote = input.resolutionNote;
   }
-  await doc.save();
+  await doc.save({ session });
 
-  await AuditLog.create({
+  await new AuditLog({
     actorId: actor.id,
     action: 'quality_alert.updated',
     entity: 'QualityAlert',
@@ -117,7 +121,7 @@ export async function advanceQualityAlert(
     before: { status: previousStatus },
     after: { status: doc.status, resolutionNote: doc.resolutionNote },
     ip: actor.ip,
-  });
+  }).save({ session });
 
   return {
     id: String(doc._id),
@@ -125,6 +129,7 @@ export async function advanceQualityAlert(
     handledAt: doc.handledAt,
     resolutionNote: doc.resolutionNote,
   };
+  });
 }
 
 export async function getTeacherQualityMetrics(teacherId: string) {

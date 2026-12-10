@@ -5,11 +5,13 @@ import { createApp } from './app.js';
 import { startBackgroundJobs, runEndedSessionsJob, runNoShowSweeperJob } from './jobs/sessionJobs.js';
 import { attachSocketServer } from './realtime/socket.js';
 import { restoreLearningContent } from './seed/learningContent.js';
+import { ensureGrammarCurriculum } from './modules/grammar/services/grammarCurriculum.service.js';
 
 async function main() {
   validateProductionConfig();
   await connectMongo(env.MONGODB_URI);
   await restoreLearningContent();
+  await ensureGrammarCurriculum();
 
   const app = createApp();
   const httpServer = createServer(app);

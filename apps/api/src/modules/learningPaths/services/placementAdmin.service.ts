@@ -1,3 +1,6 @@
+import { withTransaction } from '../../../config/db.js';
+import { TeacherProfile } from '../../teachers/models/teacherProfile.model.js';
+import { AuditLog } from '../../settings/models/auditLog.model.js';
 import mongoose from 'mongoose';
 import type {
   AssignPlacementSubmissionInput,
@@ -324,29 +327,37 @@ export async function assignPlacementSubmission(
   input: AssignPlacementSubmissionInput,
   adminUser: { id: string; fullName: string },
 ) {
-  const submission = await PlacementSubmission.findById(id);
+  const { submission, teacher } = await withTransaction(async session => {
+  const submission = await PlacementSubmission.findById(id).session(session);
   if (!submission) {
     throw new AppError(404, 'NOT_FOUND', 'Placement submission not found');
   }
 
   if (submission.status === 'graded') throw new AppError(409, 'ALREADY_GRADED', 'Cannot reassign a graded placement');
-  const teacher = await User.findOne({ _id: input.teacherId, role: 'teacher', status: 'active' });
+  const teacher = await User.findOne({ _id: input.teacherId, role: 'teacher', status: 'active' }).session(session);
   if (!teacher) {
     throw new AppError(404, 'NOT_FOUND', 'Teacher not found');
   }
+
+  const profile = await TeacherProfile.findOne({ userId: teacher._id }).session(session).lean();
+  if (profile?.reviewRequired && profile.reviewStatus !== 'approved') throw new AppError(409, 'TEACHER_NOT_APPROVED', 'Giáo viên cần được duyệt chuyên môn trước khi phân công chấm.');
 
   submission.assignedTeacherId = new mongoose.Types.ObjectId(teacher.id);
   submission.assignedTeacherName = teacher.fullName;
   submission.assignedBy = new mongoose.Types.ObjectId(adminUser.id);
   submission.assignedAt = new Date();
   submission.status = 'assigned';
-  await submission.save();
+  await submission.save({ session });
 
   await StudentProfile.updateOne(
     { userId: submission.studentId },
     { $set: { placementStatus: 'assigned' } },
+    { session: session ?? undefined },
   );
 
+  await new AuditLog({ actorId: adminUser.id, action: 'placement.assigned', entity: 'PlacementSubmission', entityId: id, after: { teacherId: input.teacherId } }).save({ session });
+  return { submission, teacher };
+  });
   // Notify Teacher
   await notifyUser({
     userId: String(teacher._id),
