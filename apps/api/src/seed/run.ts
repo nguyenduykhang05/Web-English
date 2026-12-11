@@ -1312,9 +1312,15 @@ export async function runSeed(uri = env.MONGODB_URI) {
     'openMediaLessons.json',
   );
   for (const mediaItem of mediaPayload) {
+    const unsetFields: Record<string, 1> = {};
+    if (mediaItem.mediaUrl === undefined) unsetFields.mediaUrl = 1;
+    if (mediaItem.youtubeId === undefined) unsetFields.youtubeId = 1;
     await PracticeMediaLesson.findOneAndUpdate(
       { slug: mediaItem.slug },
-      { ...mediaItem, isPublished: true },
+      {
+        $set: { ...mediaItem, isPublished: true },
+        ...(Object.keys(unsetFields).length > 0 ? { $unset: unsetFields } : {}),
+      },
       { new: true, upsert: true },
     );
   }

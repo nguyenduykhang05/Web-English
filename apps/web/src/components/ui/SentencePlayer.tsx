@@ -4,7 +4,15 @@ import type { ApiMediaSegmentDto } from '@/lib/apiClient';
 import { useUIStore } from '@/stores/useUIStore';
 import { Button } from './Button';
 
-export function SentencePlayer({ segment, source }: { segment: ApiMediaSegmentDto; source?: string }) {
+export function SentencePlayer({
+  segment,
+  source,
+  rate = 0.95,
+}: {
+  segment: ApiMediaSegmentDto;
+  source?: string;
+  rate?: number;
+}) {
   const vi = useUIStore(s => s.lang === 'vi');
   const [showMeaning, setShowMeaning] = useState(false);
   const [playing, setPlaying] = useState(false);
@@ -38,6 +46,7 @@ export function SentencePlayer({ segment, source }: { segment: ApiMediaSegmentDt
     if (player) {
       try {
         player.currentTime = segment.startSec;
+        player.playbackRate = rate;
         await player.play();
         return;
       } catch {
@@ -51,7 +60,7 @@ export function SentencePlayer({ segment, source }: { segment: ApiMediaSegmentDt
     }
     const speech = new SpeechSynthesisUtterance(segment.textEn);
     speech.lang = 'en-US';
-    speech.rate = 0.9;
+    speech.rate = rate;
     const finish = (error: boolean) => {
       if (id !== request.current) return;
       utterance.current = null;

@@ -420,8 +420,7 @@
 .practice-picker summary { font-weight: 800; padding: 14px 0; cursor: pointer; color: var(--school-blue); }
 .practice-picker[open] { padding-bottom: 18px; }
 .practice-picker[open] > div + div { margin-top: 16px; }
-.listening-library > div.space-y-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 14px; }
-.listening-library > div.space-y-3 > * { margin: 0; }
+.listening-library-list { display: flex; flex-direction: column; }
 .school-practice button:not(.absolute), .school-practice label:has(input[type=radio]) { min-height: 44px; }
 .school-practice button[aria-label]:not(.absolute) { min-width: 44px; }
 

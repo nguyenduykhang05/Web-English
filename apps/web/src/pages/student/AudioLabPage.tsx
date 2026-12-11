@@ -17,6 +17,7 @@ import {
   Repeat,
   RotateCcw,
   Sparkles,
+  Square,
   Volume2,
 } from 'lucide-react';
 import {
@@ -214,10 +215,31 @@ export default function AudioLabPage({
   const [ipaQuizScore, setIpaQuizScore] = useState(0);
   const [ipaQuizDone, setIpaQuizDone] = useState(false);
 
+  const [playingAll, setPlayingAll] = useState(false);
+
+  const playerPanelRef = useRef<HTMLDivElement | null>(null);
+  const playingAllRef = useRef(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const recStartRef = useRef<number>(0);
+
+  const stopAllSpeech = useCallback(() => {
+    playingAllRef.current = false;
+    setPlayingAll(false);
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    if (videoRef.current && !videoRef.current.paused) {
+      videoRef.current.pause();
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      stopAllSpeech();
+    };
+  }, [stopAllSpeech]);
 
   const loadLabData = useCallback(async () => {
     const [mediaRes, ipaRes] = await Promise.all([
@@ -356,6 +378,52 @@ export default function AudioLabPage({
       return;
     }
     speakWithTts(activeSegment.textEn, playbackRate);
+  };
+
+  const handlePlayFullLesson = (lesson = activeLesson, startIndex = 0) => {
+    if (!lesson || lesson.segments.length === 0) return;
+    if (playingAllRef.current) {
+      stopAllSpeech();
+      return;
+    }
+    if (
+      typeof window === 'undefined' ||
+      !('speechSynthesis' in window) ||
+      !('SpeechSynthesisUtterance' in window)
+    ) {
+      pushToast({
+        tone: 'danger',
+        title: lang === 'vi' ? 'Trình duyệt không hỗ trợ đọc giọng nói' : 'Speech synthesis unavailable',
+      });
+      return;
+    }
+    window.speechSynthesis.cancel();
+    playingAllRef.current = true;
+    setPlayingAll(true);
+
+    const speakAt = (idx: number) => {
+      if (!playingAllRef.current || idx >= lesson.segments.length) {
+        playingAllRef.current = false;
+        setPlayingAll(false);
+        return;
+      }
+      const seg = lesson.segments[idx];
+      setSegIdx(idx);
+      const utter = new SpeechSynthesisUtterance(seg.textEn);
+      utter.lang = 'en-US';
+      utter.rate = playbackRate;
+      utter.onend = () => {
+        if (!playingAllRef.current) return;
+        speakAt(idx + 1);
+      };
+      utter.onerror = () => {
+        playingAllRef.current = false;
+        setPlayingAll(false);
+      };
+      window.speechSynthesis.speak(utter);
+    };
+
+    speakAt(startIndex);
   };
 
   const handleCheckDictation = async () => {
@@ -663,6 +731,81 @@ export default function AudioLabPage({
 
   const currentIpaQuiz = ipaQuizItems[ipaQuizIdx];
 
+  const renderVideoPlayer = () => {
+    if (!activeLesson || listenOnly || (!activeLesson.mediaUrl && !activeLesson.youtubeId)) {
+      return null;
+    }
+    const useYoutube =
+      Boolean(activeLesson.youtubeId) && (playerSourcePref === 'youtube' || mp4Failed);
+    return (
+      <div className="space-y-2">
+        {activeLesson.mediaUrl && activeLesson.youtubeId && !mp4Failed && (
+          <div className="flex items-center gap-2 text-xs">
+            <span className="text-ink-muted">Nguồn phát video:</span>
+            <button
+              type="button"
+              onClick={() => {
+                setMp4Failed(false);
+                setPlayerSourcePref('mp4');
+              }}
+              className={cn(
+                'px-2 py-0.5 rounded border font-mono cursor-pointer',
+                playerSourcePref === 'mp4'
+                  ? 'bg-accent-soft text-accent border-accent-border font-semibold'
+                  : 'bg-subtle text-ink-secondary border-hairline',
+              )}
+            >
+              MP4 Trực tiếp
+            </button>
+            <button
+              type="button"
+              onClick={() => setPlayerSourcePref('youtube')}
+              className={cn(
+                'px-2 py-0.5 rounded border font-mono cursor-pointer',
+                playerSourcePref === 'youtube'
+                  ? 'bg-accent-soft text-accent border-accent-border font-semibold'
+                  : 'bg-subtle text-ink-secondary border-hairline',
+              )}
+            >
+              YouTube Embed
+            </button>
+          </div>
+        )}
+
+        {useYoutube && activeLesson.youtubeId ? (
+          <div className="aspect-video w-full max-h-[290px] rounded-[var(--radius-md)] overflow-hidden border border-hairline bg-black">
+            <iframe
+              title={activeLesson.title}
+              src={`https://www.youtube-nocookie.com/embed/${activeLesson.youtubeId}?rel=0`}
+              className="w-full h-full"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+              allowFullScreen
+            />
+          </div>
+        ) : activeLesson.mediaUrl && !mp4Failed ? (
+          <div className="rounded-[var(--radius-md)] overflow-hidden border border-hairline bg-subtle">
+            <video
+              ref={videoRef}
+              src={activeLesson.mediaUrl}
+              controls
+              preload="metadata"
+              onError={() => setMp4Failed(true)}
+              className="w-full max-h-[240px] bg-ink/5"
+            />
+          </div>
+        ) : activeLesson.mediaUrl && mp4Failed ? (
+          <div className="px-4 py-3 rounded-[var(--radius-md)] border border-hairline bg-subtle text-xs text-ink-secondary flex flex-wrap items-center justify-between gap-2">
+            <span>
+              {lang === 'vi'
+                ? 'Video gốc đang tạm không tải được — em bấm nút "Phát cả bài" hoặc "Nghe câu" bên dưới để luyện nghe giọng đọc mẫu nhé.'
+                : 'Source video is currently unavailable — use "Play full lesson" or "Play sentence" below to practice.'}
+            </span>
+          </div>
+        ) : null}
+      </div>
+    );
+  };
+
   return (
     <div className="space-y-6 school-practice">
       {labTab === 'media' && !embedded && <PracticeHeading activity="listen" />}
@@ -686,7 +829,7 @@ export default function AudioLabPage({
       {labTab === 'media' && activeLesson && activeSegment && (
         <div className="space-y-5">
           {/* Interactive player and segment practice */}
-          <div className="space-y-5">
+          <div ref={playerPanelRef} className="space-y-5 scroll-mt-4">
             <Panel className="space-y-4">
               <div className="study-title-row">
                 <h2 className="text-lg font-bold text-ink">
@@ -699,7 +842,7 @@ export default function AudioLabPage({
                     disabled={isRecording}
                     onChange={(event) => {
                       setLoopSegment(false);
-                      window.speechSynthesis?.cancel();
+                      stopAllSpeech();
                       setMediaMode(event.target.value as MediaMode);
                     }}
                   >
@@ -720,27 +863,131 @@ export default function AudioLabPage({
               </div>
               {mediaMode === 'listen' ? (
                 <>
-                  <p aria-live="polite">
-                    {lang === 'vi' ? 'Câu' : 'Sentence'} {segIdx + 1} /{' '}
-                    {activeLesson.segments.length}
-                  </p>
+                  {renderVideoPlayer()}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-[var(--radius-md)] bg-subtle border border-hairline">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        variant={playingAll ? 'secondary' : 'primary'}
+                        size="sm"
+                        onClick={() => handlePlayFullLesson(activeLesson, 0)}
+                      >
+                        {playingAll ? (
+                          <Square className="h-3.5 w-3.5" aria-hidden="true" />
+                        ) : (
+                          <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                        )}
+                        <span>
+                          {playingAll
+                            ? lang === 'vi'
+                              ? 'Dừng phát cả bài'
+                              : 'Stop lesson'
+                            : lang === 'vi'
+                              ? 'Phát cả bài'
+                              : 'Play full lesson'}
+                        </span>
+                      </Button>
+
+                      <div className="inline-flex items-center gap-1 bg-surface border border-hairline rounded-[var(--radius-sm)] px-2 py-1 text-xs font-mono">
+                        {[0.75, 1.0, 1.25].map((r) => (
+                          <button
+                            key={r}
+                            type="button"
+                            onClick={() => setPlaybackRate(r)}
+                            className={cn(
+                              'px-1.5 py-0.5 rounded cursor-pointer',
+                              playbackRate === r
+                                ? 'bg-accent text-white font-bold'
+                                : 'text-ink-secondary hover:text-ink',
+                            )}
+                          >
+                            {r}×
+                          </button>
+                        ))}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setShowTranslation((s) => !s)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[var(--radius-sm)] text-xs border border-hairline bg-surface text-ink-secondary hover:text-ink cursor-pointer"
+                      >
+                        {showTranslation ? (
+                          <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                        ) : (
+                          <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                        )}
+                        <span>
+                          {showTranslation
+                            ? lang === 'vi'
+                              ? 'Ẩn bản dịch'
+                              : 'Hide translation'
+                            : lang === 'vi'
+                              ? 'Hiện bản dịch'
+                              : 'Show translation'}
+                        </span>
+                      </button>
+
+                      {(activeLesson.mediaUrl || activeLesson.youtubeId) && (
+                        <button
+                          type="button"
+                          onClick={() => setListenOnly((v) => !v)}
+                          className={cn(
+                            'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[var(--radius-sm)] text-xs border cursor-pointer',
+                            listenOnly
+                              ? 'bg-accent-soft text-accent border-accent-border font-semibold'
+                              : 'bg-surface text-ink-secondary border-hairline',
+                          )}
+                        >
+                          <Headphones className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>{listenOnly ? 'Đang ẩn video' : 'Chỉ nghe'}</span>
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-3 text-xs text-ink-muted">
+                      <span aria-live="polite" className="tabular-nums font-medium">
+                        {lang === 'vi' ? 'Câu' : 'Sentence'} {segIdx + 1} /{' '}
+                        {activeLesson.segments.length}
+                      </span>
+                      {activeLesson.sourceUrl && (
+                        <a
+                          href={activeLesson.sourceUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-accent hover:underline"
+                        >
+                          <span>{activeLesson.sourceName}</span>
+                          <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                        </a>
+                      )}
+                    </div>
+                  </div>
+
                   <SentencePlayer
                     key={activeLesson.id + '-' + segIdx}
                     segment={activeSegment}
                     source={activeLesson.mediaUrl}
+                    rate={playbackRate}
                   />
+
                   <div className="sentence-navigation">
                     <Button
                       variant="secondary"
                       disabled={segIdx === 0}
-                      onClick={() => setSegIdx(segIdx - 1)}
+                      onClick={() => {
+                        stopAllSpeech();
+                        setSegIdx(segIdx - 1);
+                      }}
                     >
                       {lang === 'vi' ? 'Câu trước' : 'Previous'}
                     </Button>
                     {activeLesson.segments.length > 1 && (
                       <Button
                         variant="secondary"
-                        onClick={() => setSegIdx((segIdx + 1) % activeLesson.segments.length)}
+                        onClick={() => {
+                          stopAllSpeech();
+                          setSegIdx((segIdx + 1) % activeLesson.segments.length);
+                        }}
                       >
                         {segIdx + 1 === activeLesson.segments.length
                           ? lang === 'vi'
@@ -752,86 +999,87 @@ export default function AudioLabPage({
                       </Button>
                     )}
                   </div>
+
+                  {/* Full Interactive Transcript */}
+                  <div className="space-y-2 pt-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-ink-muted">
+                        {lang === 'vi'
+                          ? `Toàn bộ nội dung bài (${activeLesson.segments.length} câu)`
+                          : `Full lesson transcript (${activeLesson.segments.length})`}
+                      </h3>
+                      <span className="text-[11px] text-ink-muted">
+                        {lang === 'vi' ? 'Bấm vào từng câu để nghe ngay' : 'Click any line to listen'}
+                      </span>
+                    </div>
+                    <div className="rounded-[var(--radius-md)] border border-hairline bg-surface divide-y divide-[var(--border-hairline)]">
+                      {activeLesson.segments.map((seg, idx) => {
+                        const isActiveSeg = idx === segIdx;
+                        return (
+                          <button
+                            key={`${activeLesson.id}-seg-${seg.index}`}
+                            type="button"
+                            onClick={() => {
+                              stopAllSpeech();
+                              setSegIdx(idx);
+                              speakWithTts(seg.textEn, playbackRate);
+                            }}
+                            className={cn(
+                              'w-full flex items-start gap-3 px-3.5 py-2.5 text-left ui-transition cursor-pointer',
+                              isActiveSeg ? 'bg-accent-soft/45' : 'hover:bg-subtle/60',
+                            )}
+                          >
+                            <span
+                              className={cn(
+                                'mt-0.5 text-xs font-mono font-bold tabular-nums shrink-0',
+                                isActiveSeg ? 'text-accent' : 'text-ink-muted',
+                              )}
+                            >
+                              {String(idx + 1).padStart(2, '0')}
+                            </span>
+                            <div className="flex-1 min-w-0 space-y-0.5">
+                              <p lang="en" className="text-sm font-medium text-ink leading-snug">
+                                {seg.speaker && (
+                                  <span className="font-semibold text-accent mr-1.5">
+                                    {seg.speaker}:
+                                  </span>
+                                )}
+                                {seg.textEn}
+                              </p>
+                              {showTranslation && seg.textVi && (
+                                <p lang="vi" className="text-xs text-ink-secondary leading-snug">
+                                  {seg.textVi}
+                                </p>
+                              )}
+                            </div>
+                            <Volume2
+                              className={cn(
+                                'h-4 w-4 shrink-0 mt-1',
+                                isActiveSeg ? 'text-accent' : 'text-ink-muted',
+                              )}
+                              aria-hidden="true"
+                            />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                 </>
               ) : (
                 <>
-                  <a
-                    href={activeLesson.sourceUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="study-text-action"
-                  >
-                    {activeLesson.sourceName}
-                    <ExternalLink aria-hidden="true" />
-                  </a>
-                  {/* Dual Video Player: VOA Public Domain MP4 or YouTube Embed */}
-                  {!listenOnly && (activeLesson.mediaUrl || activeLesson.youtubeId) && (
-                    <div className="space-y-2">
-                      {activeLesson.mediaUrl && activeLesson.youtubeId && (
-                        <div className="flex items-center gap-2 text-xs">
-                          <span className="text-ink-muted">Nguồn phát video:</span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setMp4Failed(false);
-                              setPlayerSourcePref('mp4');
-                            }}
-                            className={cn(
-                              'px-2 py-0.5 rounded border font-mono cursor-pointer',
-                              playerSourcePref === 'mp4'
-                                ? 'bg-accent-soft text-accent border-accent-border font-semibold'
-                                : 'bg-subtle text-ink-secondary border-hairline',
-                            )}
-                          >
-                            MP4 Trực tiếp
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setPlayerSourcePref('youtube')}
-                            className={cn(
-                              'px-2 py-0.5 rounded border font-mono cursor-pointer',
-                              playerSourcePref === 'youtube'
-                                ? 'bg-accent-soft text-accent border-accent-border font-semibold'
-                                : 'bg-subtle text-ink-secondary border-hairline',
-                            )}
-                          >
-                            YouTube Embed
-                          </button>
-                        </div>
-                      )}
-
-                      {playerSourcePref === 'youtube' && activeLesson.youtubeId ? (
-                        <div className="aspect-video w-full max-h-[290px] rounded-[var(--radius-md)] overflow-hidden border border-hairline bg-black">
-                          <iframe
-                            title={activeLesson.title}
-                            src={`https://www.youtube-nocookie.com/embed/${activeLesson.youtubeId}?rel=0`}
-                            className="w-full h-full"
-                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                            allowFullScreen
-                          />
-                        </div>
-                      ) : activeLesson.mediaUrl && !mp4Failed ? (
-                        <div className="rounded-[var(--radius-md)] overflow-hidden border border-hairline bg-subtle">
-                          <video
-                            ref={videoRef}
-                            src={activeLesson.mediaUrl}
-                            controls
-                            preload="metadata"
-                            onError={() => setMp4Failed(true)}
-                            className="w-full max-h-[240px] bg-ink/5"
-                          />
-                        </div>
-                      ) : activeLesson.mediaUrl && mp4Failed ? (
-                        <div className="px-4 py-3 rounded-[var(--radius-md)] border border-hairline bg-subtle text-xs text-ink-secondary flex flex-wrap items-center justify-between gap-2">
-                          <span>
-                            {lang === 'vi'
-                              ? 'Video gốc đang tạm không tải được — em bấm nút "Nghe câu" bên dưới để luyện nghe giọng đọc mẫu nhé.'
-                              : 'Source video is currently unavailable — use the "Listen" button below to practice with voice playback.'}
-                          </span>
-                        </div>
-                      ) : null}
-                    </div>
+                  {activeLesson.sourceUrl && (
+                    <a
+                      href={activeLesson.sourceUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="study-text-action"
+                    >
+                      {activeLesson.sourceName}
+                      <ExternalLink aria-hidden="true" />
+                    </a>
                   )}
+                  {/* Dual Video Player: VOA Public Domain MP4 or YouTube Embed */}
+                  {renderVideoPlayer()}
 
                   {/* Playback Toolbar */}
                   <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-[var(--radius-md)] bg-subtle border border-hairline">
@@ -1616,7 +1864,7 @@ export default function AudioLabPage({
               </div>
             </div>
 
-            <div className="space-y-3">
+            <div className="listening-library-list divide-y divide-[var(--border-hairline)] border-t border-b border-hairline">
               {filteredLessons.map((lesson) => {
                 const active = lesson.id === activeLesson.id;
                 return (
@@ -1625,53 +1873,66 @@ export default function AudioLabPage({
                     type="button"
                     aria-pressed={active}
                     onClick={() => {
+                      stopAllSpeech();
                       setSelectedLessonId(lesson.id);
                       setSegIdx(0);
                       setMp4Failed(false);
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                      if (typeof window !== 'undefined') {
+                        window.requestAnimationFrame(() => {
+                          playerPanelRef.current?.scrollIntoView({
+                            behavior: 'smooth',
+                            block: 'start',
+                          });
+                        });
+                        if ((!lesson.youtubeId && !lesson.mediaUrl) || lesson.id === activeLesson.id) {
+                          if (lesson.segments[0]) {
+                            speakWithTts(lesson.segments[0].textEn, playbackRate);
+                          }
+                        }
+                      }
                     }}
                     className={cn(
-                      'w-full text-left rounded-2xl border overflow-hidden ui-transition cursor-pointer',
-                      active
-                        ? 'bg-accent-soft/45 border-accent ring-2 ring-accent/15'
-                        : 'bg-surface border-hairline hover:border-accent-border/80',
+                      'w-full flex items-center justify-between gap-3 py-3 px-2.5 text-left ui-transition cursor-pointer',
+                      active ? 'bg-accent-soft/45' : 'hover:bg-subtle/60',
                     )}
                   >
-                    {lesson.youtubeId ? (
-                      <div className="relative aspect-video bg-subtle overflow-hidden">
-                        <img
-                          src={`https://i.ytimg.com/vi/${lesson.youtubeId}/mqdefault.jpg`}
-                          alt={lesson.titleVi}
-                          className="w-full h-full object-cover"
-                        />
-                        <span className="absolute bottom-2 right-2 h-7 w-7 rounded-full bg-accent text-[var(--accent-text)] flex items-center justify-center shadow-sm">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span
+                        className={cn(
+                          'h-8 w-8 rounded-full flex items-center justify-center shrink-0 border',
+                          active
+                            ? 'bg-accent text-white border-accent'
+                            : 'bg-subtle text-ink-muted border-hairline',
+                        )}
+                      >
+                        {active ? (
+                          <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        ) : (
                           <Play className="h-3.5 w-3.5 fill-current ml-0.5" aria-hidden="true" />
-                        </span>
-                      </div>
-                    ) : (
-                      <div className="h-14 px-3 bg-gradient-to-r from-accent-soft/70 via-subtle to-accent-warm-soft/60 flex items-center justify-between">
-                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-accent">
-                          <Headphones className="h-4 w-4" aria-hidden="true" />
-                          Audio Bài Học
-                        </span>
-                        <span className="h-7 w-7 rounded-full bg-surface text-accent flex items-center justify-center">
-                          <Play className="h-3.5 w-3.5 fill-current ml-0.5" aria-hidden="true" />
-                        </span>
-                      </div>
-                    )}
-                    <div className="p-3 space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5">
-                          <Badge tone="neutral">Trình độ {lesson.cefrLevel}</Badge>
+                        )}
+                      </span>
+                      <div className="min-w-0 space-y-0.5">
+                        <p className="text-sm font-semibold text-ink leading-snug truncate">
+                          {lesson.titleVi}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-ink-muted">
+                          <span>Trình độ {lesson.cefrLevel}</span>
+                          <span>·</span>
+                          <span className="tabular-nums">{lesson.segments.length} câu</span>
+                          <span>·</span>
+                          <span className="truncate">{lesson.sourceName}</span>
                           {lesson.youtubeId && <Badge tone="confirmed">YouTube</Badge>}
                         </div>
-                        <span className="text-[11px] text-ink-muted tabular-nums">
-                          {lesson.segments.length} câu
-                        </span>
                       </div>
-                      <p className="text-xs font-bold text-ink leading-snug">{lesson.titleVi}</p>
-                      <p className="text-[11px] text-ink-muted truncate">{lesson.sourceName}</p>
                     </div>
+                    <span
+                      className={cn(
+                        'text-xs font-semibold shrink-0',
+                        active ? 'text-accent' : 'text-ink-secondary',
+                      )}
+                    >
+                      {active ? 'Đang mở · Nghe lại' : 'Mở bài'}
+                    </span>
                   </button>
                 );
               })}
