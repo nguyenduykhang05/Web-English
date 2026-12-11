@@ -7,7 +7,9 @@ export interface DevTestAccount {
   password: string;
 }
 
-export const SHOW_DEV_TEST_ACCOUNTS = import.meta.env.DEV && import.meta.env.MODE !== 'test';
+export const SHOW_DEV_TEST_ACCOUNTS =
+  import.meta.env.MODE !== 'test' &&
+  (import.meta.env.DEV || import.meta.env.VITE_ENABLE_QUICK_LOGIN === 'true');
 
 export const DEV_TEST_ACCOUNTS: readonly DevTestAccount[] = [
   {
@@ -20,9 +22,9 @@ export const DEV_TEST_ACCOUNTS: readonly DevTestAccount[] = [
   },
   {
     role: 'teacher',
-    label: 'Giáo viên (Coach Claire Nguyen)',
+    label: 'Giáo viên (Khang)',
     shortLabel: 'Giáo viên',
-    labelEn: 'Teacher (Coach Claire Nguyen)',
+    labelEn: 'Teacher (Khang)',
     email: 'teacher@example.com',
     password: 'Teacher@123456',
   },

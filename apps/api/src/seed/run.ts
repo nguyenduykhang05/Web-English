@@ -107,7 +107,7 @@ export async function runSeed(uri = env.MONGODB_URI) {
   const teacherUser = await ensureSeedUser({
     email: 'teacher@example.com',
     password: 'Teacher@123456',
-    fullName: 'Coach Claire Nguyen',
+    fullName: 'Khang',
     role: 'teacher',
     phone: '+84901234567',
   });
@@ -625,7 +625,7 @@ export async function runSeed(uri = env.MONGODB_URI) {
   const teacher2User = await ensureSeedUser({
     email: 'teacher2@example.com',
     password: 'Teacher@123456',
-    fullName: 'Coach Daniel Miller',
+    fullName: 'Nghĩa',
     role: 'teacher',
     phone: '+12125550199',
     timezone: 'America/New_York',
@@ -661,7 +661,7 @@ export async function runSeed(uri = env.MONGODB_URI) {
   const teacher3User = await ensureSeedUser({
     email: 'teacher3@example.com',
     password: 'Teacher@123456',
-    fullName: 'Coach Linh Pham',
+    fullName: 'Hoa',
     role: 'teacher',
     phone: '+84908889900',
     timezone: 'Asia/Ho_Chi_Minh',
