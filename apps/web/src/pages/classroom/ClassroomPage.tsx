@@ -133,6 +133,8 @@ export default function ClassroomPage() {
   const [showLeaveConfirmModal, setShowLeaveConfirmModal] = useState(false);
   const [showEndConfirmModal, setShowEndConfirmModal] = useState(false);
   const [showEvaluationModal, setShowEvaluationModal] = useState(false);
+  const [leaveAfterEvaluation, setLeaveAfterEvaluation] = useState(false);
+  const [completingSession, setCompletingSession] = useState(false);
 
   const [kind, setKind] = useState<MistakeVocabEntry['kind']>('vocab');
   const [term, setTerm] = useState('');
@@ -458,6 +460,7 @@ export default function ClassroomPage() {
               title: 'Buổi học 1-1 đã hoàn tất',
               description: 'Giảng viên có thể nộp báo cáo & học viên đánh giá buổi học.',
             });
+            setShowEvaluationModal(true);
           }
         },
       );
@@ -848,8 +851,9 @@ export default function ClassroomPage() {
     }
   };
 
-  const handleCompleteLiveSession = async () => {
-    if (!liveSession || !sessionId) return;
+  const handleCompleteLiveSession = async (): Promise<boolean> => {
+    if (!liveSession || !sessionId) return false;
+    if (liveSession.status === 'completed') return true;
     const res = await apiJson<{ status: string }>(`/api/v1/sessions/${sessionId}/end`, {
       method: 'POST',
     });
@@ -859,12 +863,14 @@ export default function ClassroomPage() {
         tone: 'success',
         title: 'Đã hoàn tất buổi học (completed)',
       });
+      return true;
     } else {
       pushToast({
         tone: 'danger',
         title: 'Không thể kết thúc buổi học',
         description: res.message,
       });
+      return false;
     }
   };
 
@@ -1781,19 +1787,21 @@ export default function ClassroomPage() {
             </div>
 
             <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
-              Bạn có chắc chắn muốn rời khỏi phòng học? Bạn có thể quay lại phòng bất kỳ lúc nào qua lịch học cá nhân khi buổi học chưa kết thúc.
+              {activeRole === 'student'
+                ? 'Trước khi rời phòng, bạn có thể gửi đánh giá 1-5 sao cho giảng viên để hệ thống theo dõi lộ trình học 1-1.'
+                : 'Nếu buổi học đã xong, hãy kết thúc lớp để đánh giá học viên và cập nhật lộ trình. Nếu chỉ ra ngoài tạm thời, bạn có thể rời tạm.'}
             </p>
 
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-[var(--border)]">
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-[var(--border)]">
               <Button
                 variant="secondary"
                 size="sm"
                 onClick={() => setShowLeaveConfirmModal(false)}
               >
-                <span>Ở lại phòng học</span>
+                <span>Ở lại lớp</span>
               </Button>
               <Button
-                variant="danger"
+                variant="ghost"
                 size="sm"
                 onClick={() => {
                   setShowLeaveConfirmModal(false);
@@ -1801,7 +1809,40 @@ export default function ClassroomPage() {
                 }}
               >
                 <LogOut className="h-4 w-4" />
-                <span>Xác nhận rời phòng</span>
+                <span>{activeRole === 'student' ? 'Rời ngay (đánh giá sau)' : 'Rời tạm (chưa kết thúc)'}</span>
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={completingSession}
+                onClick={async () => {
+                  if (activeRole === 'student') {
+                    setShowLeaveConfirmModal(false);
+                    setLeaveAfterEvaluation(true);
+                    setShowEvaluationModal(true);
+                    return;
+                  }
+                  setCompletingSession(true);
+                  try {
+                    const ok = await handleCompleteLiveSession();
+                    if (ok) {
+                      setShowLeaveConfirmModal(false);
+                      setLeaveAfterEvaluation(true);
+                      setShowEvaluationModal(true);
+                    }
+                  } finally {
+                    setCompletingSession(false);
+                  }
+                }}
+              >
+                <CheckCircle2 className="h-4 w-4" />
+                <span>
+                  {activeRole === 'student'
+                    ? 'Đánh giá giảng viên & Rời lớp'
+                    : completingSession
+                      ? 'Đang kết thúc...'
+                      : 'Kết thúc lớp & Đánh giá học viên'}
+                </span>
               </Button>
             </div>
           </div>
@@ -1845,14 +1886,23 @@ export default function ClassroomPage() {
               <Button
                 variant="primary"
                 size="sm"
-                onClick={() => {
-                  setShowEndConfirmModal(false);
-                  void handleCompleteLiveSession();
-                  setShowEvaluationModal(true);
+                disabled={completingSession}
+                onClick={async () => {
+                  setCompletingSession(true);
+                  try {
+                    const ok = await handleCompleteLiveSession();
+                    if (ok) {
+                      setShowEndConfirmModal(false);
+                      setLeaveAfterEvaluation(true);
+                      setShowEvaluationModal(true);
+                    }
+                  } finally {
+                    setCompletingSession(false);
+                  }
                 }}
               >
                 <CheckCircle2 className="h-4 w-4" />
-                <span>Kết thúc &amp; Đánh giá ngay</span>
+                <span>{completingSession ? 'Đang kết thúc...' : 'Kết thúc & Đánh giá ngay'}</span>
               </Button>
             </div>
           </div>
@@ -1862,7 +1912,14 @@ export default function ClassroomPage() {
       {/* POST-SESSION EVALUATION MODAL */}
       <PostSessionEvaluationModal
         open={showEvaluationModal}
-        onClose={() => setShowEvaluationModal(false)}
+        onClose={() => {
+          setShowEvaluationModal(false);
+          if (leaveAfterEvaluation) {
+            setLeaveAfterEvaluation(false);
+            navigate(backPath);
+          }
+        }}
+        leaveAfterClose={leaveAfterEvaluation}
         sessionId={sessionId ?? ''}
         sessionTitle={activeTitle}
         role={activeRole}

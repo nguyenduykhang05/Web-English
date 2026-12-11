@@ -354,8 +354,12 @@ export async function submitSessionReview(
   if (String(session.studentId) !== actor.id) {
     throw new AppError(403, 'FORBIDDEN', 'Access denied to review another student session');
   }
-  if (session.status !== 'completed') {
-    throw new AppError(409, 'INVALID_STATE', 'Reviews are accepted only for completed sessions');
+  if (session.status !== 'completed' && session.status !== 'in_progress') {
+    throw new AppError(
+      409,
+      'INVALID_STATE',
+      'Reviews are accepted only for active or completed sessions',
+    );
   }
 
   const existing = await SessionReview.exists({ sessionId });
@@ -365,7 +369,7 @@ export async function submitSessionReview(
 
   const policies = await getBookingPolicies();
   const now = new Date();
-  const endedAt = session.endedAt ?? session.endAt;
+  const endedAt = session.endedAt ?? (session.status === 'in_progress' ? now : session.endAt);
   const daysElapsed = (now.getTime() - endedAt.getTime()) / 86_400_000;
   if (daysElapsed > policies.reviewWindowDays) {
     throw new AppError(

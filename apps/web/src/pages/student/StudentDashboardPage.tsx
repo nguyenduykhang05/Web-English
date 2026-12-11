@@ -16,6 +16,7 @@ import {
 } from '@/lib/apiClient';
 import { LearningJourney } from '@/components/roadmap/LearningJourney';
 import { ErrorNotice } from '@/components/ui/States';
+import { PostSessionEvaluationModal } from '@/pages/classroom/PostSessionEvaluationModal';
 import './studentDashboard.css';
 
 const RING_RADIUS = 48;
@@ -127,6 +128,9 @@ export default function StudentDashboardPage() {
   const [path, setPath] = useState<ApiLearningPathDto | null>(null);
   const [enrollments, setEnrollments] = useState<ApiEnrollmentDto[]>([]);
   const [sessions, setSessions] = useState<ApiSessionDto[]>([]);
+  const [reviewTarget, setReviewTarget] = useState<
+    ApiStudentDashboardDto['pendingReviewSessions'][number] | null
+  >(null);
   const [attendanceIdx, setAttendanceIdx] = useState(0);
   const [error, setError] = useState('');
   const [loaded, setLoaded] = useState({
@@ -387,6 +391,7 @@ export default function StudentDashboardPage() {
   const activeAtt = attendanceItems[safeIdx] ?? null;
 
   const upcomingSessions = dashboard?.upcomingSessions ?? [];
+  const pendingReviewSessions = dashboard?.pendingReviewSessions ?? [];
   const dailyTasks = dashboard?.personalizedPlan?.dailyTasks ?? [];
   const weakestSkills = dashboard?.personalizedPlan?.weakestSkills ?? [];
   const paceForecast = dashboard?.personalizedPlan?.paceForecast ?? null;
@@ -495,6 +500,56 @@ export default function StudentDashboardPage() {
               <WorkspaceSessions sessions={upcomingSessions.slice(0, 3)} role="student" />
             )}
           </section>
+
+          {pendingReviewSessions.length > 0 && (
+            <section className="sd-section" aria-labelledby="sd-pending-review-heading">
+              <div className="sd-section-head">
+                <div>
+                  <h2 id="sd-pending-review-heading">Buổi học chờ đánh giá giảng viên</h2>
+                  <p className="sd-section-sub">
+                    Gửi nhận xét sau từng buổi 1-1 để giảng viên và hệ thống bám sát lộ trình của bạn.
+                  </p>
+                </div>
+              </div>
+              <div className="sd-daily-list">
+                {pendingReviewSessions.map((item) => {
+                  const dateLabel = new Intl.DateTimeFormat('vi-VN', {
+                    day: '2-digit',
+                    month: '2-digit',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    timeZone,
+                  }).format(new Date(item.startAt));
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className="sd-daily-row"
+                      style={{
+                        width: '100%',
+                        background: 'transparent',
+                        borderWidth: '0 0 1px 0',
+                        borderStyle: 'solid',
+                        borderColor: 'var(--border)',
+                        textAlign: 'left',
+                        cursor: 'pointer',
+                      }}
+                      onClick={() => setReviewTarget(item)}
+                    >
+                      <span className="sd-daily-tag">Đánh giá</span>
+                      <div className="sd-daily-info">
+                        <strong>{item.title}</strong>
+                        <span>
+                          {item.teacherName ? `GV ${item.teacherName}` : 'Giảng viên 1-1'} · {dateLabel}
+                        </span>
+                      </div>
+                      <ChevronRight size={16} aria-hidden="true" />
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
 
           {dailyTasks.length > 0 && (
             <section className="sd-section" aria-labelledby="sd-plan-heading">
@@ -843,6 +898,19 @@ export default function StudentDashboardPage() {
           )}
         </aside>
       </div>
+
+      <PostSessionEvaluationModal
+        open={Boolean(reviewTarget)}
+        onClose={() => setReviewTarget(null)}
+        sessionId={reviewTarget?.id ?? ''}
+        sessionTitle={reviewTarget?.title ?? ''}
+        role="student"
+        teacherName={reviewTarget?.teacherName ?? 'Giảng viên 1-1'}
+        studentName={user?.fullName ?? 'Học viên'}
+        studentId={user?.id}
+        learningPath={path}
+        onSaved={() => void load()}
+      />
     </div>
   );
 }

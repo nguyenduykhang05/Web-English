@@ -33,6 +33,7 @@ interface PostSessionEvaluationModalProps {
   studentId?: string;
   quickNotes?: MistakeVocabEntry[];
   learningPath?: ApiLearningPathDto | null;
+  leaveAfterClose?: boolean;
   onSaved?: () => void;
 }
 
@@ -84,12 +85,15 @@ export function PostSessionEvaluationModal({
   studentId,
   quickNotes = EMPTY_QUICK_NOTES,
   learningPath,
+  leaveAfterClose = false,
   onSaved,
 }: PostSessionEvaluationModalProps) {
   const navigate = useNavigate();
   const { pushToast } = useUIStore();
 
-  const [activeTab, setActiveTab] = useState<'skills' | 'vocab' | 'review' | 'milestone'>('skills');
+  const [activeTab, setActiveTab] = useState<'skills' | 'vocab' | 'review' | 'milestone'>(
+    role === 'student' ? 'review' : 'skills',
+  );
 
   // Teacher Form State
   const [initialSkills, setInitialSkills] = useState<SkillRatings>(DEFAULT_SKILL_RATINGS);
@@ -128,11 +132,12 @@ export function PostSessionEvaluationModal({
     let cancelled = false;
     const fetchData = async () => {
       setLoading(true);
+      setActiveTab(role === 'student' ? 'review' : 'skills');
       setReportSaved(false); setReviewSaved(false); setGoalOutcomes([]);
       setSkillsReady(false); setTeacherRating(5);
       setAssessedSkills([]);
       setSummary(''); setStrengthsText(''); setWeaknessesText(''); setNextFocus(''); setHomeworkSuggestion('');
-      setVocabItems([]); setGoals([]); setStudentComment(''); setSelectedTags([]); setStudentStarRating(0); setInitialMeasuredSkills([]);
+      setVocabItems([]); setGoals([]); setStudentComment(''); setSelectedTags([]); setStudentStarRating(5); setInitialMeasuredSkills([]);
       setInitialSkills(DEFAULT_SKILL_RATINGS); setUpdatedSkills(DEFAULT_SKILL_RATINGS);
       const detail = await apiJson<ApiSessionDto>(`/api/v1/sessions/${sessionId}`);
       if (!cancelled && detail.ok) setGoals(detail.data.learningGoals ?? []);
@@ -303,8 +308,15 @@ export function PostSessionEvaluationModal({
 
   // Submit Teacher Report
   const handleSubmitTeacherReport = async () => {
-    if (summary.trim().length < 5 || goalOutcomes.length !== goals.length || goalOutcomes.some((g) => g.evidence.trim().length < 3)) {
-      pushToast({ tone: 'danger', title: 'Hãy nhập tóm tắt và minh chứng cho từng mục tiêu' }); return;
+    if (goalOutcomes.length !== goals.length || goalOutcomes.some((g) => g.evidence.trim().length < 3)) {
+      setActiveTab('skills');
+      pushToast({ tone: 'danger', title: 'Hãy đánh giá và nhập minh chứng cho từng mục tiêu buổi học' });
+      return;
+    }
+    if (summary.trim().length < 5) {
+      setActiveTab('review');
+      pushToast({ tone: 'danger', title: 'Hãy nhập tóm tắt nhận xét buổi học (tối thiểu 5 ký tự)' });
+      return;
     }
     setSubmitting(true);
     try {
@@ -936,7 +948,7 @@ export function PostSessionEvaluationModal({
                             rows={3}
                             value={studentComment}
                             onChange={(e) => setStudentComment(e.target.value)}
-                            placeholder="Em cảm ơn cô Claire, hôm nay cô sửa cho em rất nhiều lỗi phát âm đuôi /ed/ mà trước giờ em không nhận ra..."
+                            placeholder={`Em cảm ơn giảng viên ${teacherName}, hôm nay buổi học rất dễ hiểu và sửa lỗi phát âm rất kỹ...`}
                             className="w-full p-3 rounded-lg bg-[#0F1117] border border-white/15 text-xs text-white placeholder-white/40 focus:border-emerald-500"
                           />
                         </div>
@@ -1057,7 +1069,15 @@ export function PostSessionEvaluationModal({
 
           <div className="flex items-center gap-2">
             <Button variant="ghost" size="sm" onClick={onClose}>
-              <span>{role === 'teacher' ? 'Đóng lại' : 'Về phòng học'}</span>
+              <span>
+                {leaveAfterClose
+                  ? reportSaved || reviewSaved
+                    ? 'Hoàn tất & Rời phòng'
+                    : 'Rời phòng học'
+                  : role === 'teacher'
+                    ? 'Đóng lại'
+                    : 'Về phòng học'}
+              </span>
             </Button>
             {role === 'student' && <Button variant="secondary" size="sm" onClick={() => { onClose(); navigate('/student/booking'); }}>Chọn lịch buổi tiếp theo</Button>}
 
