@@ -623,7 +623,7 @@ export default function AppShell({ forcedRole }: { forcedRole?: UserRole }) {
               </span>
               <div className="ws-sidebar-user-meta">
                 <strong>{authUser.fullName ?? authUser.email}</strong>
-                <span>{role === 'admin' ? 'Quản trị viên' : 'Giáo viên'}</span>
+                <span>{role === 'admin' ? 'Quản trị viên' : role === 'teacher' ? 'Giáo viên' : 'Học viên'}</span>
               </div>
             </div>
           }

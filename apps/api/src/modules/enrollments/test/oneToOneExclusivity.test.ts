@@ -482,7 +482,11 @@ describe('Strict 1-on-1 Teacher Exclusivity, Pairing Lifecycle & Classroom Acces
       .set('Authorization', `Bearer ${studentA.token}`)
       .query({ teacherId: teacher.id, days: 14, durationMinutes: 45 });
     expect(slotsA.status).toBe(200);
-    const takenSlotByA = (slotsA.body.data.slots[0] as { startAt: string }).startAt;
+    const slotsAList = slotsA.body.data.slots as { startAt: string }[];
+    const takenSlotByA = (
+      slotsAList.find((s) => new Date(s.startAt).getTime() - Date.now() >= 7 * 3_600_000) ??
+      slotsAList[0]
+    ).startAt;
 
     const bookA = await request(app)
       .post('/api/v1/sessions')
@@ -531,22 +535,29 @@ describe('Strict 1-on-1 Teacher Exclusivity, Pairing Lifecycle & Classroom Acces
     );
     expect(distinctDays.size).toBe(4);
 
-    // Rescheduling Student B's first session into Student A's occupied slot MUST fail with 409 SLOT_CONFLICT
+    // Rescheduling a session outside the 12h free window into Student A's occupied slot MUST fail with 409 SLOT_CONFLICT
+    const reschedulableB =
+      sessionsB.find((s) => s.startAt.getTime() - Date.now() >= 13 * 3_600_000) ??
+      sessionsB[sessionsB.length - 1];
     const badResched = await request(app)
-      .post(`/api/v1/sessions/${String(sessionsB[0]._id)}/reschedule`)
+      .post(`/api/v1/sessions/${String(reschedulableB._id)}/reschedule`)
       .set('Authorization', `Bearer ${studentB.token}`)
       .send({ newStartAt: takenSlotByA });
     expect(badResched.status).toBe(409);
     expect(badResched.body.error?.code).toBe('SLOT_CONFLICT');
 
-    // Rescheduling Student B's first session into a genuinely open slot succeeds (200)
+    // Rescheduling that session into a genuinely open slot succeeds (200)
     const openForB = await request(app)
       .get('/api/v1/sessions/available-slots')
       .set('Authorization', `Bearer ${studentB.token}`)
       .query({ teacherId: teacher.id, days: 21, durationMinutes: 45 });
-    const openTargetIso = (openForB.body.data.slots[0] as { startAt: string }).startAt;
+    const openSlotsB = openForB.body.data.slots as { startAt: string }[];
+    const openTargetIso = (
+      openSlotsB.find((s) => new Date(s.startAt).getTime() - Date.now() >= 7 * 3_600_000) ??
+      openSlotsB[0]
+    ).startAt;
     const goodResched = await request(app)
-      .post(`/api/v1/sessions/${String(sessionsB[0]._id)}/reschedule`)
+      .post(`/api/v1/sessions/${String(reschedulableB._id)}/reschedule`)
       .set('Authorization', `Bearer ${studentB.token}`)
       .send({ newStartAt: openTargetIso });
     expect(goodResched.status).toBe(200);
